@@ -611,7 +611,9 @@ libmpv.tar.gz 三个自举包)。出包后跑 `Dev/_scratch/build/verify_video_z
   直接赋初值)。h700/miyoo 两份 `vlibrary.py` 同法修改。
 - 重新部署后: H700 `check_video.sh` → `分组计数与内容一致 OK` + `VERDICT: PASS`;
   MIYOO `check_video_miyoo.sh` → `VERDICT: PASS`。
-- ⚠ 这改动了 H700/MIYOO 包的 `vlibrary.py`,刚上传 GitHub 的 v0.3.2 附件需要重打重传。
+- ⚠ 这改动了 H700/MIYOO 包的 `vlibrary.py` → 已重打 H700/MIYOO zip,删掉 GitHub Release
+  v0.3.2 的旧附件后重传(在线 SHA256 与本地一致: H700 `7727ef54…` / MIYOO `05339bbe…`)。
+  推送时本机代理 10808 没在监听(v2rayN 没运行),启动 v2rayN 后 push 成功。
 
 
 ### 2026-12-21 晚二(v0.3.2: 大列表性能优化三端同步)
