@@ -25,6 +25,10 @@
 ## 2.5 线上仓库
 
 - GitHub:`https://github.com/sd5212146/MuMu_Video`(public,默认分支 `main`,GPL-2.0+)。
+- Release:`https://github.com/sd5212146/MuMu_Video/releases/tag/v0.3.1`,tag `v0.3.1` 指向 `0514739`,
+  三个 zip 已作为附件上传(H700 2.35MB / MIYOO 38.34MB / Android 26.59MB),**发布包不进 git 历史**。
+  重跑脚本:`powershell -File Dev\_scratch\gh_release.ps1`(存在则复用,不会重复建)。
+- 注意:`Dev/tools/UPDATE.md` 版本线停在 v0.2.2,**已过期**;准确的 0.3.x 变更以随包 `Updata.txt` 为准。
 - 远端 `origin` 已配好;推送**必须走代理**,仓库级已写 `http.proxy=127.0.0.1:10808`(v2rayN 开着才有效)。
 - 提交身份是仓库级 noreply 邮箱,未动全局 git 配置。
 - 细节与踩坑见 `Dev/tools/github-push.md`。

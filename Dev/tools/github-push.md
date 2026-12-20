@@ -280,12 +280,51 @@ Invoke-RestMethod https://api.github.com/repos/<用户名>/<仓库名> |
 
 ---
 
-## 10. 二进制与发布
+## 10. 发布 Release（带二进制包）
 
-发布包（zip / apk）**不要进 git 历史**：一旦提交，即使后续删掉，历史里的 blob 仍永久占空间且无法真正清除（除非重写历史）。正确位置是 **Releases**：
+发布包（zip / apk）**不要进 git 历史**：一旦提交，即使后续删掉，历史里的 blob 仍永久占空间且无法真正清除（除非重写历史）。正确位置是 **Releases**（单附件上限 100 MB）。
 
-- 网页：仓库 → *Releases → Draft a new release* → tag 填 `v<版本>` → 把 zip 拖进附件区
-- 命令行侧只做：`git tag v<版本>; git push origin v<版本>`（代理配置已生效，直接推）
+### 10.1 两种做法
+
+- **手工**：网页 *Releases → Draft a new release* → tag 填 `v<版本>` → 把 zip 拖进附件区
+- **纯命令行**（可重复执行，推荐）：从 Windows 凭据管理器取 token 调 REST API，建 release + 传附件一气呵成。
+  现成脚本：**`Dev/tools/gh_release.ps1`**（已入库）。改开头 8 个变量就能用于其他项目；
+  重复执行安全（先探测同 tag 的 release，存在则复用，不重复建）
+- 只想要 tag：`git tag v<版本>; git push origin v<版本>`（仓库级代理已生效，直接推）
+
+### 10.2 上传前必做两项核对
+
+```powershell
+# a) 包必须是当前代码的产物：zip 时间晚于源码最后改动时间，且 git status 干净
+Get-ChildItem Dev\release | Select-Object Name,LastWriteTime
+Get-ChildItem <源码目录> -Recurse -File | Sort-Object LastWriteTime -Desc | Select-Object -First 5
+# b) 包内容真的对
+Add-Type -A System.IO.Compression.FileSystem
+([IO.Compression.ZipFile]::OpenRead("<zip>")).Entries | Select-Object -First 8 -Expand FullName
+```
+
+**发布说明别照抄过期日志**：先确认版本线对得上。本项目 `Dev/tools/UPDATE.md` 停在 v0.2.2，而实际已 0.3.1，
+准确来源是随包的 `Dev/tools/Updata.txt`（每版跟着发布走的那份）。先核对再写，否则 release notes 全是错的。
+
+### 10.3 PowerShell 调 GitHub API 的四个坑（本次实际踩到）
+
+1. **`Get-Content -Raw` 不能直接喂 `ConvertTo-Json`** —— 它返回的字符串带 `PSPath`/`PSDrive` 等附加属性，
+   会被序列化成 `{"value":…,"PSPath":…}` 对象，GitHub 直接返 422 `Invalid request. For 'properties/body'`。
+   改用：`$txt = [IO.File]::ReadAllText($path, [Text.Encoding]::UTF8)`
+2. **中文正文必须送 UTF-8 字节**：`-Body ([Text.Encoding]::UTF8.GetBytes($json))` 配
+   `-ContentType 'application/json; charset=utf-8'`，否则乱码。
+3. **脚本文件本身保持纯 ASCII**。PowerShell 5.1 读无 BOM 的 `.ps1` 会按 ANSI 解，里面的中文全变乱码；
+   需要中文的内容（release 正文）单独放一个 UTF-8 的 `.md` 文件读进去。
+4. **每个请求都要带 `-Proxy 'http://127.0.0.1:<端口>'`** —— 跟 git 同理，`Invoke-RestMethod` 也不会自动用系统代理。
+
+其他要点：
+
+- 取 token 不弹窗：`("protocol=https`nhost=github.com`n`n" | git credential fill)`，只取 `password=` 那行，
+  **绝不输出它**（打印长度即可）。推过一次的机器上凭据已存，`git credential fill` 不弹窗直接返回
+- 先 `GET /releases/tags/<tag>` 探测，存在就复用，避免脚本重跑报“already exists”
+- 附件名里的空格会被 GitHub 规范化成点号：`MuMuVideo-H700 v0.3.1.zip` → `MuMuVideo-H700.v0.3.1.zip`
+- 创建 release 会在远端自动打 tag，本地补一句 `git fetch --tags`
+- 未认证访问 `api.github.com` 很容易撞 rate limit（共享代理出口 IP 尤其），验证要么带 token，要么直接看网页
 
 ---
 
