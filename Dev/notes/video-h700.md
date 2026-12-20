@@ -59,7 +59,7 @@
 ### 环境/设备事实
 - 芯片:**H700**(device-tree 报 `allwinner,h616 / arm,sun50iw9p1` 是厂商复用同族机器串,实际是 H700,与 H616/H618/A133 同 sun50i 同 VE)。
 - 系统:Ubuntu 22.04 **aarch64 glibc**,内核 4.9.170(厂商 BSP)。`/dev/cedar_dev`+`/dev/ion` 在;**无 `/dev/video*`**(无 cedrus)、无 `/dev/dri`;CMA=64MB;2GB RAM。
-- 设备访问:`ssh root@192.168.0.116`(密码 root 或密钥 `~/.ssh/h700_key`);工具 `Dev/tools/rc.ps1`、`Dev/tools/runsh.ps1`(上传.sh并执行)、`Dev/tools/put.ps1 <本地> <目录>`。
+- 设备访问:`ssh root@192.168.0.119`(密码 root 或密钥 `~/.ssh/h700_key`);工具 `Dev/tools/rc.ps1`、`Dev/tools/runsh.ps1`(上传.sh并执行)、`Dev/tools/put.ps1 <本地> <目录>`。
 - 图像/头文件下载:**WSL 不吃 Windows VPN**(raw.githubusercontent=000);**Windows `curl.exe` 走 VPN**,`api.github.com` 可用但 raw 域名不通 → 用 **GitHub contents API(base64)** 拉单文件。
 
 ### 已有资产(位置)
@@ -596,6 +596,23 @@ libmpv.tar.gz 三个自举包)。出包后跑 `Dev/_scratch/build/verify_video_z
 ---
 
 ## 会话记录(倒序)
+
+### 2026-12-21 晚五(v0.3.2 部署 H700/MIYOO;自检暴露缓存失效缺口)
+
+- 用户接了 MIYOO,H700 新地址 `192.168.0.119`。`put.ps1`/`rc.ps1`/`get.ps1`/`deploy_test.ps1`/
+  `push_key.ps1` 默认 IP 全从 `.116` 改 `.119`;设备事实/README/NOTES 同步(历史会话记录里的
+  旧地址不提)。
+- H700 部署后跑 `check_video.sh` 在第 5 步挂:
+  `AssertionError: 最近播放计数 1 与内容 8 不一致`。根因是 v0.3.2 新加的版本号缓存:
+  自检脚本与 `app.py` QA 桩会**直接整体赋值** `a.library.recent = [...]` / `.favs = [...]`,
+  绕过了 `remember()`/`toggle_fav()`,不触发 `_invalidate()` → `folder_groups()` 拿到旧计数。
+- 修法:`VideoLibrary.favs` / `.recent` 改成 `@property` + setter,赋值即复制、重建
+  `_fav_set` 并 `_invalidate()`;`__init__` 重排为先建缓存字段再读盘(`_favs`/`_recent`
+  直接赋初值)。h700/miyoo 两份 `vlibrary.py` 同法修改。
+- 重新部署后: H700 `check_video.sh` → `分组计数与内容一致 OK` + `VERDICT: PASS`;
+  MIYOO `check_video_miyoo.sh` → `VERDICT: PASS`。
+- ⚠ 这改动了 H700/MIYOO 包的 `vlibrary.py`,刚上传 GitHub 的 v0.3.2 附件需要重打重传。
+
 
 ### 2026-12-21 晚二(v0.3.2: 大列表性能优化三端同步)
 

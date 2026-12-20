@@ -15,7 +15,7 @@ MuMuVideo 是运行在掌机上的**离线视频播放器**。Linux 两台是纯
 
 | 机型 | 目录 | SoC / 屏幕 | 解码 | 版本 | 接入 |
 | --- | --- | --- | --- | --- | --- |
-| ANBERNIC RG34XX-SP(H700) | `h700/` | H616 / 720×480(3:2) | 仅软解 | `0.3.2` | SSH `root@192.168.0.116` |
+| ANBERNIC RG34XX-SP(H700) | `h700/` | H616 / 720×480(3:2) | 仅软解 | `0.3.2` | SSH `root@192.168.0.119` |
 | MIYOO Flip 355 | `miyoo/` | RK3566 / 640×480(4:3) | rkmpp 硬解 + 软解 | `0.3.2` | ADB(序列号 `7ba545be793bd641`) |
 | 安卓掌机 | `android/` | arm64 / 各分辨率 | libVLC(MediaCodec 硬解 / ffmpeg 软解) | `0.3.2` | ADB + Gradle |
 

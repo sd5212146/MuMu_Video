@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$Cmd, [int]$Timeout=120, [string]$Ip='192.168.0.116')
+param([Parameter(Mandatory=$true)][string]$Cmd, [int]$Timeout=120, [string]$Ip='192.168.0.119')
 $ErrorActionPreference = 'Stop'
 Import-Module Posh-SSH
 $pass = ConvertTo-SecureString 'root' -AsPlainText -Force

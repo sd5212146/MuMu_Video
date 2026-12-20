@@ -71,24 +71,47 @@ class VideoLibrary:
         self.scan_done = 0
         self.scan_total = 0
         self._lock = threading.RLock()   # RLock:_reindex() 是持着这把锁被 scan() 调的
-        self.favs = self._load_json(config.FAV_FILE, [])
-        self.pos = {}          # path -> {"pos":秒,"dur":秒,"t":时间戳}
-        self.durs = {}         # path -> 时长秒(后台 ffprobe 回填,列表要显示)
-        self.recent = []       # 最近播放的 path 列表(新在前)
-        self._load_db()
         # ---- 渲染缓存 ----
         # 大库卡顿的根源:_rows()/_groups() 每帧都要 videos_of()/folder_groups(),
         # 而这两个函数原本每次调用都重建全量集合(路径集、path→Video 索引、整表
         # 拷贝)。视频上千时在 RK3566 上也会掉帧。
         # 统一按版本号失效:库/收藏/最近 任一变了就 +1,下面几个缓存自动作废。
         # ⚠ videos_of() 现在返回共享列表,调用处只能读不能改。
-        self._ver = 1
+        self._ver = 0
         self._groups_ver = -1
         self._groups_cache = []
         self._list_ver = -1
         self._list_cache = {}
         self._path_idx = {}
-        self._fav_set = set(self.favs)
+        self._fav_set = set()
+        self._favs = self._load_json(config.FAV_FILE, [])
+        self._fav_set = set(self._favs)
+        self.pos = {}          # path -> {"pos":秒,"dur":秒,"t":时间戳}
+        self.durs = {}         # path -> 时长秒(后台 ffprobe 回填,列表要显示)
+        self._recent = []      # 最近播放的 path 列表(新在前)
+        self._load_db()
+
+    # favs / recent 用属性包一层:整体赋值就失效缓存。
+    # 自检脚本和 QA 桩会直接 a.library.recent = [...],不走 remember()/toggle_fav(),
+    # 不包这一层就会读到旧的分组计数(真机自检报"最近播放计数与内容不一致")。
+    @property
+    def favs(self):
+        return self._favs
+
+    @favs.setter
+    def favs(self, value):
+        self._favs = list(value or [])
+        self._fav_set = set(self._favs)
+        self._invalidate()
+
+    @property
+    def recent(self):
+        return self._recent
+
+    @recent.setter
+    def recent(self, value):
+        self._recent = list(value or [])
+        self._invalidate()
 
     def _invalidate(self):
         with self._lock:

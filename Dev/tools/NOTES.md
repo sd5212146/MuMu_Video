@@ -17,7 +17,7 @@
 | | H700(ANBERNIC RG34XX-SP,720x480) | MIYOO Flip 355(640x480) |
 | --- | --- | --- |
 | 代码目录 | `h700/` | `miyoo/` |
-| 接入 | `ssh h700`(root@192.168.0.116) | `adb` |
+| 接入 | `ssh h700`(root@192.168.0.119) | `adb` |
 | 部署 | `Dev/tools/deploy_video.ps1` | `Dev/tools/deploy_video_miyoo.ps1` |
 | 自检 | `Dev/tools/check_video.sh` | `Dev/tools/check_video_miyoo.sh` |
 | 出包 | `Dev/tools/make_release_video.ps1` | `Dev/tools/make_release_video_miyoo.ps1` |

@@ -1,6 +1,6 @@
 param(
   [string]$Src = 'e:\Program\MuMuVideo-Open\h700',
-  [string]$Ip = '192.168.0.116'
+  [string]$Ip = '192.168.0.119'
 )
 # 部署 h700 版本到掌机(与 deploy_video.ps1 同流程,但:
 #   ① 源码路径指向本仓库的 h700,不是已失效的 H700-MUMU 旧路径;

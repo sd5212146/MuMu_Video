@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 Import-Module Posh-SSH
-$ip = '192.168.0.116'
+$ip = '192.168.0.119'
 $pub = (Get-Content "$env:USERPROFILE\.ssh\h700_key.pub" -Raw).Trim()
 $pass = ConvertTo-SecureString 'root' -AsPlainText -Force
 $cred = New-Object System.Management.Automation.PSCredential('root', $pass)
