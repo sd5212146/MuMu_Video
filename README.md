@@ -1,3 +1,5 @@
+<a name="chinese"></a>
+
 # MuMuVideo
 
 面向复古掌机 / 嵌入式 Linux 与 Android 的本地视频播放器，三端统一版本 **0.3.1**。
@@ -14,6 +16,10 @@
 | 解码 | libmpv（软解） + Allwinner cedar / TPlayer（硬解） | libmpv + rkmpp（硬解） | libVLC 3.7.8 |
 | 接入调试 | SSH（`ssh/scp`） | ADB | ADB |
 | 部署脚本 | `Dev/tools/deploy_video.ps1` | `Dev/tools/deploy_video_miyoo.ps1` | `Dev/tools/build_android.ps1` |
+
+<p align="center"><b>中文</b> | <a href="#english">English</a></p>
+
+---
 
 ## 功能
 
@@ -124,6 +130,119 @@ Copyright © 2026 MuMu SD
 5
 <img width="350" height="455" alt="image" src="https://github.com/user-attachments/assets/84ff2fb9-982a-4ab5-8637-84ab5f467f3a" />
 
+---
 
+<a name="english"></a>
 
+# 🇬🇧 English
 
+<p align="center"><a href="#chinese">中文</a> | <b>English</b></p>
+
+A local video player for retro handhelds / embedded Linux and Android — unified version **0.3.1** across all three platforms.
+
+The same UI idea (video library → preview window → fullscreen playback → settings) is implemented separately on each device, adapted to each platform's decoding capabilities rather than wrapped in a cross-platform framework.
+
+| | H700 | MIYOO Flip 355 | Android |
+| --- | --- | --- | --- |
+| Directory | [`h700/`](h700) | [`miyoo/`](miyoo) | [`android/`](android) |
+| Device | ANBERNIC RG34xx (720×480) | MIYOO Flip 355 (640×480) | Android handhelds / phones (arm64) |
+| Language | Python 3 | Python 3 | Kotlin + Jetpack Compose |
+| UI | PySDL2 + Pillow | PySDL2 + Pillow | Compose |
+| Decoding | libmpv (software) + Allwinner cedar / TPlayer (hardware) | libmpv + rkmpp (hardware) | libVLC 3.7.8 |
+| Debug access | SSH (`ssh/scp`) | ADB | ADB |
+| Deploy script | `Dev/tools/deploy_video.ps1` | `Dev/tools/deploy_video_miyoo.ps1` | `Dev/tools/build_android.ps1` |
+
+## Features
+
+- **Video library**: auto-scans `Video` / `Movies` and similar folders, thumbnails, paging, favorites, multi-level folder browsing
+- **Playback**: preview-window and fullscreen modes; progress bar, adjustable aspect ratio, hideable bottom progress bar
+- **Resume & next-up**: remembers where you left off; auto-plays the next episode after the folder's current one ends (L2/R2 switch episodes manually)
+- **Subtitles & audio tracks**: embedded subtitles + sidecar subtitle files with the same name (srt / ass / ssa / sub …), multiple audio tracks
+- **Switchable decoding**: Settings → Playback settings → Auto / Hardware / Software (takes effect after restarting the app)
+- **UI**: multiple themes, Chinese / English, fully playable with the gamepad
+- **Formats**: common containers such as mp4 / mkv / avi / ts / m2ts / wmv / rmvb / flv / webm
+
+## Gamepad Controls (H700 / MIYOO)
+
+| Button | Action |
+| --- | --- |
+| L1 / R1 | Switch page: Library / Player / Settings |
+| A / START | Enter a folder or play, enter fullscreen |
+| ← → | Fullscreen rewind / fast-forward (hold to accelerate) |
+| ↑ ↓ | Screen brightness |
+| Y | Show / hide controls (without pausing) |
+| A / Y | Play / pause |
+| L2 / R2 | Previous / next episode (double-press by default to prevent mistaps) |
+| SELECT / MENU | Toggle subtitles / switch audio track |
+| X | Favorite / unfavorite |
+| Long-press MENU | Quit |
+
+The Android build supports gestures: single tap to show controls, double tap to play/pause, horizontal swipe to seek, vertical swipe for brightness and volume.
+
+## Directory Structure
+
+```
+h700/               H700 app
+  core/             config, i18n, logging, video library, playback (libmpv / TPlayer hardware decoding), dependency bootstrap
+  ui/               main loop, drawing, input, themes
+  native/           alsa_pass — small C component for sound-card mount / pass-through
+  MuMuVideo.sh      launcher entry
+miyoo/              MIYOO Flip 355 app (same layout; decoding via libmpv + rkmpp)
+android/            Android Gradle project (Kotlin / Compose / libVLC)
+Dev/
+  notes/            development & troubleshooting notes (device facts, hardware-decoding routes, pitfalls)
+  tools/            deploy, self-check, packaging scripts and usage docs per platform
+```
+
+## Running
+
+### H700 / MIYOO (Python builds)
+
+The app does not depend on system Python packages — it bundles `sdl2.zip`, `pillow.tar.gz` and `libmpv.tar.gz`, checks them in `core/deps.py` on first launch and bootstraps offline; **no network required**.
+
+- H700: unzip to `Roms/APPS/mu_video/` on the TF card and start via `MuMuVideo.sh`
+- MIYOO: unzip and start via `launch.sh`
+- Settings and watch history are stored on the device in `/userdata/mu_video/`, so removing the app does not lose them
+
+If playback shows a black screen or audio without video, first switch **Settings → Playback settings → Decoding** to “Software”, then quit and relaunch.
+
+### Android
+
+```
+cd android
+./gradlew :app:assembleRelease        # or on Windows: Dev/tools/build_android.ps1 -Type release
+```
+
+Requires JDK 17 and the Android SDK (`compileSdk 36` / `minSdk 24` / `targetSdk 34`); only `arm64-v8a` is built by default.
+
+## Development Notes
+
+`Dev/notes/` holds troubleshooting records split by “app × device”; `Dev/tools/NOTES.md` is the index:
+
+- `video-h700.md` — H700 hardware-decoding route (TPlayer / cedar), performance measurements, pitfalls
+- `video-miyoo.md` — MIYOO port and libmpv blockers
+- `device-h700.md` / `device-miyoo.md` — the devices themselves (access, paths, backlight, lid)
+
+`Dev/deps/`, `Dev/release/`, `Dev/_scratch/` and each platform's `build/` are local artifacts and are not tracked.
+
+## License
+
+Copyright © 2026 MuMu SD
+
+The original code in this repository is licensed under the **GNU General Public License v2.0 or later** — full text in [`LICENSE`](LICENSE).
+GPL-2.0+ was chosen because the decoding libraries this project links against (libmpv, libVLC) are themselves GPL-2.0+.
+
+Bundled / depended-upon third-party components keep their own licenses:
+
+| Component | License |
+| --- | --- |
+| libmpv / mpv | GPL-2.0+ |
+| libVLC / VLC | GPL-2.0+ |
+| SDL2 | zlib |
+| PySDL2 | Public Domain |
+| Pillow | MIT (HP) |
+| Allwinner TPlayer related | Vendor proprietary — only calls the system library on the device; no binaries are included in this repository |
+
+## Screenshots
+
+See the 展示 section above.
