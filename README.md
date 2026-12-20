@@ -109,15 +109,19 @@ Copyright © 2026 MuMu SD
 | Allwinner TPlayer 相关 | 厂商专有，仅调用设备上的系统库，本仓库不含其二进制 |
 
 ## 展示：
-1.
+1
 <img width="714" height="626" alt="image" src="https://github.com/user-attachments/assets/1d1930aa-5907-421f-ac2a-e47590e005e4" />
-2.
+
+2
 <img width="689" height="517" alt="image" src="https://github.com/user-attachments/assets/11c375f4-8b09-4982-b5d3-1e532bfd6c72" />
-3.
+
+3
 <img width="475" height="455" alt="image" src="https://github.com/user-attachments/assets/4fd7d109-3aef-4eea-b82a-80102e77bb4c" />
-4.
+
+4
 <img width="518" height="523" alt="image" src="https://github.com/user-attachments/assets/122d49ad-7a8a-407c-8ffd-7133572f5465" />
-5.
+
+5
 <img width="350" height="455" alt="image" src="https://github.com/user-attachments/assets/84ff2fb9-982a-4ab5-8637-84ab5f467f3a" />
 
 
