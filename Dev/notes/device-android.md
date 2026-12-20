@@ -967,3 +967,15 @@ wmv/rmvb、`hwdec=no` 仍未验。
   `手柄布局 dev=… 系统风格=… 设置=… 交换=…` 日志便于核对。
 - 真机验:app 内读到 `joystick_mode=0`(日志 系统风格=0);系统 NS + 软件 Switch → 内置手柄不再交换。
   已重编装 ROTATE03475441 并 force-stop。
+
+### 2026-12-20 晚五(手柄键位描述改短 + 安卓 v0.3.2a 打包发布)
+
+- 手柄键位描述改短为“Switch/NS 手柄交换 A/B、X/Y”(ANDROID_EN 同步),重编装。
+- 打包发布(用户开 VPN):`make_release_android.ps1` 重打 `MuMuVideo-Android v0.3.2a.zip`
+  (3 条目 26.82MB,内 APK sha256 与 app-release.apk 一致);commit `a85e96a` 推 main。
+- 同一 tag `v0.3.2a` 已存在(MIYOO):`git tag -f v0.3.2a a85e96a` + 强推 tag;
+  `gh_release.ps1` 改成:复用旧 release 时 PATCH 标题/正文(标题→`MuMuVideo v0.3.2a (MIYOO + Android)`)、
+  assetGlob→`MuMuVideo-* v0.3.2a.zip`、已存在同名同大小资产跳过/不同则删后重传
+  (⚠ GitHub 资产名会把空格换成点:`MuMuVideo-Android.v0.3.2a.zip`,匹配时归一化)。
+  Release id=490054464 更新完成:正文含安卓+MIYOO 更新说明与下载表,两附件均 uploaded。
+  H700 仍 v0.3.2;Updata.txt 补安卓 v0.3.2a 条目。

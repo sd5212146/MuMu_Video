@@ -81,9 +81,10 @@ if ($reused) {
 # ---- upload assets ----
 Set-Location $root
 $existing = @{}
-if ($rel.assets) { foreach ($a in $rel.assets) { $existing[$a.name] = $a } }
+# GitHub replaces spaces with dots in asset names: normalize when matching
+if ($rel.assets) { foreach ($a in $rel.assets) { $existing[($a.name -replace ' ', '.')] = $a } }
 foreach ($f in Get-ChildItem $assetGlob) {
-    $ea = $existing[$f.Name]
+    $ea = $existing[($f.Name -replace ' ', '.')]
     if ($ea) {
         if ($ea.size -eq $f.Length) {
             Write-Output ("skip (already uploaded, same size): " + $f.Name)
