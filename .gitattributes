@@ -1,0 +1,20 @@
+# 设备上跑的脚本必须是 LF，否则 bash 报 $'\r': command not found
+*.sh   text eol=lf
+
+# 文本与二进制分类，避免 git 把二进制当文本做换行转换
+*.py   text
+*.md   text
+*.txt  text
+*.json text
+*.kts  text
+*.xml  text
+*.c    text
+*.bat  text eol=crlf
+*.ps1  text eol=crlf
+*.png  binary
+*.jpg  binary
+*.so   binary
+*.zip  binary
+*.tar  binary
+*.gz   binary
+*.apk  binary

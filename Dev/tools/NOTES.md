@@ -1,0 +1,44 @@
+# MuMuVideo 记忆体索引(干活前先读这份)
+
+> 用途:AI 助手跨会话记忆。本文件只索引视频播放器相关内容。
+
+## 1. 我在改什么 → 读哪一份
+
+| 当前任务 | 笔记文件 | 里面有什么 |
+| --- | --- | --- |
+| 视频播放器(H700) | `Dev/notes/video-h700.md` | **顶部 §9.0 = 硬解未来工作交接(TPlayer 方向,新会话先读)**;另含架构与性能实测、播放页模式机/按键/焦点机、主题、分页游标、坑 27-49、logo、发布、会话记录 |
+| 视频播放器(MIYOO) | `Dev/notes/video-miyoo.md` | 移植落地:探测事实、libmpv 卡点、既定移植路线 |
+| H700 这台机器 | `Dev/notes/device-h700.md` | SSH 接入、设备端路径、盒盖/待机机制、通用远程工具脚本、H700 背光控制 |
+| MIYOO 这台机器 | `Dev/notes/device-miyoo.md` | 设备信息、运行环境、与 H700 差异、盒盖/背光/keymon、adb 工具 |
+
+## 2. 程序 × 机型对照
+
+| | H700(ANBERNIC RG34XX-SP,720x480) | MIYOO Flip 355(640x480) |
+| --- | --- | --- |
+| 代码目录 | `h700/` | `miyoo/` |
+| 接入 | `ssh h700`(root@192.168.0.116) | `adb` |
+| 部署 | `Dev/tools/deploy_video.ps1` | `Dev/tools/deploy_video_miyoo.ps1` |
+| 自检 | `Dev/tools/check_video.sh` | `Dev/tools/check_video_miyoo.sh` |
+| 出包 | `Dev/tools/make_release_video.ps1` | `Dev/tools/make_release_video_miyoo.ps1` |
+
+## 3. 小节编号沿用旧 NOTES(交叉引用查这张表)
+
+正文里"见第 5 节第 24 条"、"NOTES 第 2 节"这类引用没有重排,按编号找文件:
+
+| 编号 | 现居文件 |
+| --- | --- |
+| 第 1 / 2 / 3 节 | `device-h700.md` |
+| 第 8 节 · 设备部分 | `device-miyoo.md` |
+| 第 9 节 | `video-h700.md` |
+
+## 4. 全局约定
+
+- **版本号**:任何一位不得出现数字 4(用户要求);`VERSION` 只在各平台
+  `core/config.py` 一处,出包脚本会拦。
+- **发布**:`Dev\release\` 只交压缩包,一次 release 一个 zip。
+  命名: `MuMuVideo-H700 v<版本>.zip` / `MuMuVideo-MIYOO v<版本>M.zip`。
+- **收尾三步**:本地静态校验 → 部署 + 设备自检到 `VERDICT: PASS` →
+  把结论写回**对应那份笔记**(事实类直接改小节,过程类倒序追加到该文件的「会话记录」)。
+- 本机 `python` 是 WindowsApps 占位程序(跑了没输出),一律用
+  `C:\python-3.13.3\python.exe` 或 `py -3`。
+- PowerShell 不支持 `&&`,用 `;`。

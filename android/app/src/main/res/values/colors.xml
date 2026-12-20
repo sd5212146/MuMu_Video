@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 首帧底色 = 启动页渐变的中段红,冷启动从这帧自然过渡到启动页 -->
+    <color name="mu_bg">#FFB02A2A</color>
+    <color name="mu_black">#FF05060A</color>
+</resources>

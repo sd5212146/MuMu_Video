@@ -1,0 +1,75 @@
+/* stock sub_138e8 table → DISP_LCD_SET_BRIGHTNESS */
+static const int k_bright_map255[8] = {5, 10, 20, 50, 70, 140, 200, 255};
+static const char *k_bright_sysfs = "/sys/class/power_supply/axp2202-battery/brightness";
+
+int platform_get_brightness(void) {
+    int v = read_sysfs_int(k_bright_sysfs, -1);
+    if (v < 0) return -1;
+    /* stock stores level index 0..7; clamp if some FW wrote PWM */
+    if (v >= 0 && v <= 7) return v;
+    int best = 0, bestd = 1000;
+    for (int i = 0; i < 8; i++) {
+        int d = v - k_bright_map255[i];
+        if (d < 0) d = -d;
+        if (d < bestd) {
+            bestd = d;
+            best = i;
+        }
+    }
+    return best;
+}
+
+/*
+ * H700 / aarch64: kernel reads unsigned long args.
+ * stock ARM32 muos.bin uses 32-bit words; on aarch64 unsigned int[4] misaligns
+ * and triggers dmesg "para err, cmd = 0x102". Must use unsigned long[4].
+ * stock sub_132c4: memset 16 bytes on ARM32 (= 4×u32); here 4×ulong.
+ */
+static int bright_ioctl_disp(int mapped_0_255) {
+    int fd = open("/dev/disp", O_RDWR);
+    if (fd < 0) return -1;
+    unsigned long buf[4];
+    memset(buf, 0, sizeof(buf));
+    buf[0] = 0; /* screen id */
+    buf[1] = (unsigned long)mapped_0_255;
+    int r = ioctl(fd, 0x102, buf); /* DISP_LCD_SET_BRIGHTNESS */
+    close(fd);
+    return r;
+}
+
+void platform_set_brightness(int level_0_7) {
+    if (level_0_7 < 0) level_0_7 = 0;
+    if (level_0_7 > 7) level_0_7 = 7;
+    int v255 = k_bright_map255[level_0_7];
+
+    /* live adjust: stock sub_138e8 → sub_132c4 ioctl only */
+    int ioctl_ok = bright_ioctl_disp(v255);
+
+    /* persist level index 0..7 (stock sub_13b88) */
+    int fd = open(k_bright_sysfs, O_WRONLY);
+    if (fd >= 0) {
+        char buf[16];
+        int n = snprintf(buf, sizeof(buf), "%d", level_0_7);
+        (void)write(fd, buf, (size_t)n);
+        close(fd);
+    } else
+        printf("can not open %s\n", k_bright_sysfs);
+
+    printf("set_brightness: level=%d map255=%d ioctl=%s\n", level_0_7, v255,
+           ioctl_ok == 0 ? "ok" : "fail");
+}
+
+/* stock sub_13f4c(1): "/mnt/vendor/ctrl/pwr_new.sh auto" → suspend */
+void platform_enter_sleep_auto(void) {
+    if (g_plat.dry_launch || g_plat.root[0]) {
+        printf("enter_sleep_state: dry skip pwr_new.sh auto\n");
+        return;
+    }
+    char script[768];
+    plat_join(script, sizeof(script), g_plat.vendor, "ctrl/pwr_new.sh");
+    char cmd[850];
+    snprintf(cmd, sizeof(cmd), "\"%s\" auto", script);
+    printf("++++ timer to sleep \n");
+    printf("enter_sleep_state:ready_sleep= 1 \n");
+    (void)system(cmd);
+}

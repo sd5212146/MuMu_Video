@@ -1,0 +1,8 @@
+{
+"label":"MuMu Video",
+"label.ch.lang":"MuMu视频播放器",
+"icon":"icon.png",
+"iconsel":"icon.png",
+"launch":"launch.sh",
+"description":"MuMu Video Player"
+}

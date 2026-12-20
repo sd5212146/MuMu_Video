@@ -1,0 +1,9 @@
+# 构建产物与机器相关文件不入库
+.gradle/
+build/
+app/build/
+local.properties
+.idea/
+*.iml
+captures/
+.cxx/
