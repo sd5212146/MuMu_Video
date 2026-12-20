@@ -113,7 +113,7 @@ private fun Skin.gridCell(app: AppState, x: Float, y: Float, cw: Float, ch: Floa
     } else {
         rectR(x, ty0, x + cw, ty1, 8f, pal.tint(pal.fg, 0.10f))
         icon(x + cw / 2f, ty0 + ch / 2f, "film", pal.tint(pal.fg, 0.30f), ch * 0.22f)
-        app.library.queueOne(v.path)
+        app.thumbWanted.add(v.path)
     }
     val selected = i == app.rowSel
     if (selected) {
@@ -183,7 +183,7 @@ private fun Skin.videoRow(app: AppState, x: Float, y: Float, w: Float, hh: Float
     } else {
         rectR(tx0, ty0, tx1, ty1, 5f, pal.tint(pal.fg, 0.10f))
         icon((tx0 + tx1) / 2f, (ty0 + ty1) / 2f, "film", pal.tint(pal.fg, 0.30f), 13f)
-        app.library.queueOne(v.path)
+        app.thumbWanted.add(v.path)
     }
     if (app.video?.path == v.path) {
         circle(tx0 + Metrics.THUMB_W - 12f, ty1 - 11f, 10f, pal.accent)

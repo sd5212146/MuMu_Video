@@ -584,7 +584,8 @@ Y 字幕   SELECT 音轨   MENU 画面比例   X 收藏   MENU_HOLD 退出
 
 ### 版本号约定
 
-视频包版本线(2026-12-21 起三端统一为 **v0.3.1**,不再带 M/A 后缀),遵守“各位不得出现数字 4”。
+视频包版本线(2026-12-21 起三端统一为 **v0.3.1**,不再带 M/A 后缀;当前 **v0.3.2**,
+仍三端统一不带后缀 —— 中间安卓试过一版 `0.3.1a`,已改回来),遵守“各位不得出现数字 4”。
 `make_release.ps1`(音乐)与 `make_release_video.ps1`(视频)各自校验。
 `Dev\release\` 现在三个包并存:`MuMuPlayer v0.3.6.zip` + `MuMuPlayer-MIYOO v0.3.6M.zip`
 + **`MuMuVideo v0.1.1.zip`**(20 条目 / 2.33 MB,含 sdl2.zip、pillow.tar.gz、
@@ -595,6 +596,27 @@ libmpv.tar.gz 三个自举包)。出包后跑 `Dev/_scratch/build/verify_video_z
 ---
 
 ## 会话记录(倒序)
+
+### 2026-12-21 晚二(v0.3.2: 大列表性能优化三端同步)
+
+- 用户报“视频多的话,播放列表(视频库和播放页的)会非常卡”,要求三端一起优化。
+- `core/vlibrary.py`(h700 与 miyoo 前 258 行本来完全一致,两边改法相同):
+  - `folder_groups()` / `videos_of()` 原本**每帧**重建全量集合(`{v.path for v in videos}`
+    与 `{v.path: v for v in videos}`)并整表拷贝 → 改成版本号缓存(`_ver` +
+    `_groups_cache` + `_list_cache` + `_path_idx`)。⚠ `videos_of()` 现在返回**共享列表**,
+    调用处只能读(已核对全部 3 个调用点;`playlist.set_list` 内部 `list(items)` 会拷)。
+  - `is_fav()` 原本是 `path in self.favs`(列表线性扫,每行每帧)→ `_fav_set`。
+  - `toggle_fav`/`remember` 补 `_invalidate()`;`set_dur` 的 O(n) 回环换 `_path_idx`。
+  - 新增 `find(path)`;`_lock` 改 **RLock**(`_reindex()` 是持着这把锁被 `scan()` 调的,
+    普通 Lock 会自锁);自检脚本会直接改 `library.videos` 不走 scan(),加了
+    `_ensure_idx()` 按长度兜底。
+  - 缩略图:`_thumb_mem` 改 OrderedDict 真 LRU(原来是“满 60 就 clear 整表”→ 长列表
+    滚动时逐帧重开 PNG);`load_thumb` 的命中判定从 `img is not None` 改成 `key in
+    _thumb_mem`(原写法让 None 负缓存永远不生效);`_cache_path` 的 MD5 按条目记一次。
+- `ui/app.py` 两端各 4 处:`library.videos` 线性扫换 `library.find()` / `library._path_idx`;
+  设置页 rescan 伪操作补 `_reindex()`。
+- 本轮**未在真机部署/实测**(只跑了 `py_compile`);安卓侧已验,细节与实测数字
+  见 `device-android.md` 第 10 节。三端版本号已统一升到 0.3.2。
 
 ### 2026-12-21 下午(三端发布 v0.3.1: 安卓装最新 + 重打三个 zip)
 

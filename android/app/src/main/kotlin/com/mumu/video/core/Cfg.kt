@@ -14,8 +14,8 @@ import java.io.File
 object Cfg {
     const val APP_NAME = "MuMuVideo"
 
-    /** 版本号：与 H700 / MIYOO 三端统一同一版本号(不再带 A / M 后缀)。 */
-    const val VERSION = "0.3.1"
+    /** 版本号：与 H700 / MIYOO 三端统一同一版本号(不带后缀)。 */
+    const val VERSION = "0.3.2"
 
     /** 横屏布局基准高度(虚拟像素)。所有尺寸常量都是相对它的 720×480 原值。 */
     const val BASE_H = 480f

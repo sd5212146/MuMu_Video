@@ -63,17 +63,48 @@ class VideoLibrary(private val ctx: Context) {
     var rootsDesc = ""
         private set
 
-    val favs: MutableList<String> = Store.loadFavs()
+    private val favs: MutableList<String> = Store.loadFavs()
     private val db = Store.loadDb()
     val pos: MutableMap<String, MutableMap<String, Double>> = db.pos
     val durs: MutableMap<String, Double> = db.durs
     val recent: MutableList<String> = db.recent
 
-    private val thumbMem = LinkedHashMap<String, Bitmap?>()
+    /**
+     * 大库卡顿的根源:界面每帧都要拿分组表与当前列表,而这两个函数原本
+     * 每次调用都重建全量集合(文件夹页要给每行判收藏/续播,分组页要数
+     * 每个夹子多少条)。视频上千时等于每秒几十万次哈希 + 整表拷贝。
+     *
+     * 统一用一个版本号失效:库/收藏/最近 任一变了就 +1,下面几个缓存自动作废。
+     * ⚠ videosOf() 现在返回的是**共享缓存列表**,调用处只能读不能改。
+     */
+    private var ver = 1
+    private var groupsVer = -1
+    private var groupsCache: List<Group> = emptyList()
+    private var listVer = -1
+    private val listCache = HashMap<String, List<Video>>()
+    private val pathIdx = HashMap<String, Video>()
+    private val favSet = HashSet<String>().apply { addAll(favs) }
+
+    private fun invalidate() {
+        synchronized(this) {
+            ver++
+            groupsVer = -1
+            listVer = -1
+            listCache.clear()
+        }
+    }
+
+    private val thumbMem = object : LinkedHashMap<String, Bitmap?>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap?>?) =
+            size > THUMB_MEM_MAX
+    }
     private val thumbLock = Any()
     private val pending = LinkedHashSet<String>()
     private val working = AtomicBoolean(false)
     private val exec = Executors.newSingleThreadExecutor()
+    private val fileCache = HashMap<String, File>()
+    private var thumbDirOk = false
+    private var thumbDirChecked = false
 
     // ---- 扫描 ----
     private fun pickRoots(full: Boolean): List<File> {
@@ -98,6 +129,10 @@ class VideoLibrary(private val ctx: Context) {
             videos.clear()
             videos.addAll(out)
             reindex()
+            pathIdx.clear()
+            for (v in out) pathIdx[v.path] = v
+            synchronized(fileCache) { fileCache.clear() }
+            invalidate()
         }
         scanning = false
         Log.log("扫描完成 %d 个视频,用时 %.1fs".format(
@@ -143,10 +178,17 @@ class VideoLibrary(private val ctx: Context) {
 
     // ---- 分组 ----
     fun folderGroups(): List<Group> {
-        val lib = HashSet<String>(videos.size)
-        videos.forEach { lib.add(it.path) }
-        val nFav = LinkedHashSet(favs).count { lib.contains(it) }
-        val nRec = LinkedHashSet(recent).count { lib.contains(it) }
+        synchronized(this) { if (groupsVer == ver) return groupsCache }
+        val out = buildGroups()
+        synchronized(this) { groupsVer = ver; groupsCache = out }
+        return out
+    }
+
+    private fun buildGroups(): List<Group> {
+        // pathIdx 的键就是"当前扫到的路径集",不再另建一份全量 HashSet
+        val lib = pathIdx
+        val nFav = LinkedHashSet(favs).count { lib.containsKey(it) }
+        val nRec = LinkedHashSet(recent).count { lib.containsKey(it) }
         val out = ArrayList<Group>()
         out.add(Group("__fav__", "我的收藏", nFav, "heart"))
         out.add(Group("__recent__", "最近播放", nRec, "recent"))
@@ -161,30 +203,38 @@ class VideoLibrary(private val ctx: Context) {
         return out
     }
 
-    fun videosOf(key: String): List<Video> = when (key) {
+    /** 按路径拿条目(O(1);以前是 firstOrNull 逐条比对,背后台线程每张缩略图跑一遍)。 */
+    fun findByPath(path: String): Video? = synchronized(this) { pathIdx[path] }
+
+    fun videosOf(key: String): List<Video> {
+        synchronized(this) {
+            if (listVer != ver) { listVer = ver; listCache.clear() }
+            listCache[key]?.let { return it }
+            val out = buildVideosOf(key)
+            listCache[key] = out
+            return out
+        }
+    }
+
+    private fun buildVideosOf(key: String): List<Video> = when (key) {
         "__all__" -> ArrayList(videos)
-        "__fav__" -> {
-            val idx = HashMap<String, Video>()
-            videos.forEach { idx[it.path] = it }
-            LinkedHashSet(favs).mapNotNull { idx[it] }
-        }
-        "__recent__" -> {
-            val idx = HashMap<String, Video>()
-            videos.forEach { idx[it.path] = it }
-            LinkedHashSet(recent).mapNotNull { idx[it] }
-        }
+        "__fav__" -> LinkedHashSet(favs).mapNotNull { pathIdx[it] }
+        "__recent__" -> LinkedHashSet(recent).mapNotNull { pathIdx[it] }
         else -> ArrayList(byFolder[key] ?: emptyList())
     }
 
     // ---- 收藏 ----
-    fun isFav(path: String): Boolean = favs.contains(path)
+    fun isFav(path: String): Boolean = favSet.contains(path)
 
     fun toggleFav(path: String): Boolean {
         if (favs.contains(path)) favs.remove(path) else {
             favs.add(0, path)
             while (favs.size > 500) favs.removeAt(favs.size - 1)
         }
+        favSet.clear()
+        favSet.addAll(favs)
         Store.saveFavs(favs)
+        invalidate()
         return favs.contains(path)
     }
 
@@ -204,6 +254,7 @@ class VideoLibrary(private val ctx: Context) {
         recent.add(0, path)
         while (recent.size > 60) recent.removeAt(recent.size - 1)
         Store.saveDb(Store.Db(pos, durs, recent))
+        invalidate()      // 最近播放的顺序变了,__recent__ 列表与计数得重算
     }
 
     private fun round1(v: Double): Double = Math.round(v * 10.0) / 10.0
@@ -224,7 +275,8 @@ class VideoLibrary(private val ctx: Context) {
     fun setDur(path: String, dur: Double): Boolean {
         if (dur <= 0 || Math.abs((durs[path] ?: 0.0) - dur) < 0.5) return false
         durs[path] = round1(dur)
-        videos.firstOrNull { it.path == path }?.dur = durs[path]!!
+        // 缓存列表里存的是同一个 Video 对象,改字段就可见,不用失效缓存
+        findByPath(path)?.dur = durs[path]!!
         Store.saveDb(Store.Db(pos, durs, recent))
         return true
     }
@@ -238,12 +290,27 @@ class VideoLibrary(private val ctx: Context) {
         return "${hex.take(16)}_${w}x$h.jpg"
     }
 
-    fun thumbFile(v: Video, w: Int, h: Int): File =
-        File(Cfg.thumbDir, cacheName(v.path, v.size, w, h))
+    fun thumbFile(v: Video, w: Int, h: Int): File {
+        // 缓存名要算 MD5,而渲染路径每帧都可能走到这里 —— 按 path+尺寸记一次
+        val key = "${v.path}|$w|$h"
+        val hit = synchronized(fileCache) { fileCache[key] }
+        if (hit != null) return hit
+        val f = File(Cfg.thumbDir, cacheName(v.path, v.size, w, h))
+        synchronized(fileCache) { fileCache[key] = f }
+        return f
+    }
+
+    /** 缓存目录存在性只查一次(以前每行每帧 stat 一遍)。 */
+    private fun thumbDirReady(): Boolean {
+        if (thumbDirChecked) return thumbDirOk
+        thumbDirOk = try { Cfg.thumbDir.isDirectory } catch (e: Exception) { false }
+        thumbDirChecked = true
+        return thumbDirOk
+    }
 
     /** 只读缓存,不生成(渲染路径每帧都会调,必须便宜)。 */
     fun loadThumb(v: Video, w: Int, h: Int): Bitmap? {
-        if (!Cfg.thumbDir.exists()) return null
+        if (!thumbDirReady()) return null
         val key = "${v.path}|$w"
         synchronized(thumbLock) {
             if (thumbMem.containsKey(key)) return thumbMem[key]
@@ -251,20 +318,20 @@ class VideoLibrary(private val ctx: Context) {
         val f = thumbFile(v, w, h)
         var bmp: Bitmap? = null
         if (f.isFile && f.length() > 0) {
+            val opt = BitmapFactory.Options().apply {
+                // 缩略图不需要透明通道:RGB_565 省一半内存,解码也快一截
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
             bmp = try {
-                BitmapFactory.decodeFile(f.absolutePath)
+                BitmapFactory.decodeFile(f.absolutePath, opt)
             } catch (e: Exception) {
                 null
             }
         }
-        synchronized(thumbLock) {
-            if (thumbMem.size > 60) {
-                val old = thumbMem.values.filterNotNull()
-                thumbMem.clear()
-                old.forEach { /* GC 自己收,这里不 recycle:可能仍被上一帧引用 */ }
-            }
-            thumbMem[key] = bmp
-        }
+        // LRU 自己逐出最旧的。以前是"满 60 就 clear 整表":一屏+预读牵进 60 条后,
+        // 下一帧又把正在显示的全丢了 → 长列表滚动时逐帧重解码 JPEG,卡得飞起。
+        // 不 recycle:被逐出的那张可能仍被上一帧引用。
+        synchronized(thumbLock) { thumbMem[key] = bmp }
         return bmp
     }
 
@@ -300,7 +367,7 @@ class VideoLibrary(private val ctx: Context) {
                     continue
                 }
                 synchronized(pending) { pending.remove(path) }
-                val v = videos.firstOrNull { it.path == path } ?: continue
+                val v = findByPath(path) ?: continue
                 ensureThumb(v)
             }
         } catch (e: Exception) {
@@ -388,11 +455,19 @@ class VideoLibrary(private val ctx: Context) {
             Log.error("清缓存失败", e)
         }
         synchronized(thumbLock) { thumbMem.clear() }
+        synchronized(fileCache) { fileCache.clear() }
+        thumbDirChecked = false
         return n
     }
 
     companion object {
         const val THUMB_W = 320
         const val THUMB_H = 180
+
+        /**
+         * 内存里最多留多少张缩略图。RGB_565 下 320×180 约 113KB,48 张 ≈ 5.4MB。
+         * 要盖住"一屏宫格(最多 4×6=24)+ 上下预读 + 播放页队列一列",又不能吃太多。
+         */
+        const val THUMB_MEM_MAX = 48
     }
 }

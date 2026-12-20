@@ -14,7 +14,7 @@ APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP_NAME = "MuMuVideo"
 # 全局版本号(唯一来源,启动页/关于页/日志/发布脚本均引用此处)
 # 约定:版本号各位不得出现数字 4(用户要求),make_release_video.ps1 会拦住。
-VERSION = "0.3.1"
+VERSION = "0.3.2"
 APP_VERSION = VERSION
 LOGO_FILE = os.path.join(APP_DIR, "logo.png")
 

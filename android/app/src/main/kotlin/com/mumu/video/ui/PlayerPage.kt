@@ -29,15 +29,19 @@ fun AppState.syncBox(s: Skin) {
         box.x = g.wx; box.y = g.wy; box.w = g.ww; box.h = g.wh
         box.fullscreen = false
     }
-    // 变了才通知:boxRev 是快照状态,每帧自增会让 PlayerSurface 每帧重组
+    // 通知 PlayerSurface 重排不在这里做:draw 阶段写 snapshot state 不会触发重组。
+    // 由 AppState.publishBox() 在 withFrameNanos 的动画阶段比对并发布。
     if (box.x != ox || box.y != oy || box.w != ow || box.h != oh || box.fullscreen != of) {
-        boxRev++
+        box.dirty = true
     }
 }
 
 /** 画面区在屏幕上的位置(虚拟像素)。SurfaceView 要跟着它挪。 */
 class VideoBox(var x: Float = 0f, var y: Float = 0f, var w: Float = 0f, var h: Float = 0f,
-               var fullscreen: Boolean = false)
+               var fullscreen: Boolean = false) {
+    /** 本帧刚被改过(给 publishBox 当快速路径,不影响正确性)。 */
+    var dirty = false
+}
 
 /**
  * 播放页三态:未装载=空提示,全屏=沉浸,小窗=画面+信息+右侧队列。
@@ -209,15 +213,26 @@ private fun Skin.renderQueuePanel(app: AppState, x: Float, y: Float, w: Float, h
     if (items.isEmpty()) {
         icon(x + w / 2f, y + h / 2f - 14f, "list", pal.tint(pal.fg, 0.25f), 18f)
         textCentered(x + w / 2f, y + h / 2f + 16f, I18n.tr("队列为空"), 15f, pal.textSub, w - 20f)
+        app.queueItemCount = 0
+        app.queueVisibleRows = 0
         return
     }
     val rowH = Metrics.QUEUE_ROW_H
     val rows = maxOf(1, ((h - 30f) / rowH).toInt())
     val cur = maxOf(0, app.queueIdx)
     val foc = if (app.focusArea == "queue") app.queueSel else cur
-    val topI = maxOf(0, minOf(foc - rows / 2, maxOf(0, items.size - rows)))
+    val autoTop = maxOf(0, minOf(foc - rows / 2, maxOf(0, items.size - rows)))
+    // 手势层要把"手指位移"换算成"行",这几项每帧回写(普通字段,不是 state)
+    app.queueAutoTop = autoTop
+    app.queueVisibleRows = rows
+    app.queueItemCount = items.size
+    // queueTop<0 = 自动跟随当前集;拖动过就用手动位置(钳进合法范围)
+    val topI = if (app.queueTop < 0) autoTop
+    else app.queueTop.coerceIn(0, maxOf(0, items.size - rows))
     text(x + 12f, y + 16f, I18n.tr("播放列表"), 15f, pal.textSub, "lm")
     text(x + w - 12f, y + 16f, "${cur + 1}/${items.size}", 15f, pal.textSub, "rm")
+    // 整块面板先登记(行在后、优先级更高):落在行间隙/标题/滚动条上也能拖
+    hit(x, y, x + w, y + h, "queue", onTap = { app.focusQueue() })
     var yy = y + 28f
     for (k in topI until minOf(items.size, topI + rows)) {
         queueRow(app, x + 14f, yy, w - 28f, rowH - 8f, items[k], k == cur,
@@ -253,7 +268,7 @@ private fun Skin.queueRow(app: AppState, x: Float, y: Float, w: Float, h: Float,
     else {
         rectR(x, ty, x + tw, ty + th, 4f, pal.tint(pal.fg, 0.10f))
         icon(x + tw / 2f, ty + th / 2f, "film", pal.tint(pal.fg, 0.30f), 10f)
-        app.library.queueOne(v.path)
+        app.thumbWanted.add(v.path)
     }
     val lx = x + tw + 9f
     text(lx, y + 9f, clip(v.name, 14f, w - tw - 12f), 14f,
@@ -410,6 +425,7 @@ fun AppState.fsAct(i: Int) {
 fun AppState.pickQueue(k: Int) {
     queueIdx = k
     queueSel = k
+    queueTop = -1          // 选完回到"自动跟随",不然手动滚的位置会把当前集顶出屏
     playCurrent()
 }
 

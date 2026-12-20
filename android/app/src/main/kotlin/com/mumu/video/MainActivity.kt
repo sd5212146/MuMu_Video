@@ -7,8 +7,10 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.KeyEvent
+import android.view.OrientationEventListener
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -70,6 +72,13 @@ class MainActivity : ComponentActivity() {
         maybeAskPermission()
         openFromIntent(intent)
         setContent { Root(this, app) }
+        // 播放器预热。LibVLC(ctx, args) + MediaPlayer(libVLC) 要 dlopen 那 45MB
+        // 原生库并把输入/输出模块跑一遍(实测两三百 ms)。自从改成"启动不自动
+        // 播"后,这笔开销被推迟到了用户按下播放那一刻 —— 就是"冷启后第一部特别
+        // 慢、后面又正常"的来头。趁启动页那 1.6s 先建好。
+        // attach 不冲突:宿主已存在时 startPlayer 自己会挂,宿主没建好则等
+        // PlayerSurface 的 bindHost 再挂(两边都主动绑定)。已在播时它是空操作。
+        window.decorView.post { if (!isFinishing) app.startPlayer() }
     }
 
     private fun hideSystemBars() {
@@ -114,7 +123,109 @@ class MainActivity : ComponentActivity() {
     private var orientConfirmed = false
     private var sysRotateBroken = false   // 系统旋转不支持的屏:本进程内记住,以后直接应用内转
     
+    /**
+     * 自动旋转。
+     *
+     * 规则:设备支持(有姿态传感器)且用户没锁方向(系统"自动旋转"开关开着、
+     * 也没在播放里按过"切换方向"钉死)时,播放跟着物理方向转。
+     *   1) 先当系统的事 —— manifest 就是 fullSensor,系统会把窗口转到位;
+     *   2) 稳定偏离超阈值还不见配置跟着变 → 这台屏转不动(折叠屏外屏那类方块屏),
+     *      记进 sysRotateBroken,之后改走我们的应用内强制旋转(整幅 UI + 画面层转 90°)。
+     *
+     * 两条限制不是偷懒:
+     *   · 只在竖屏窗口上插手 —— 横屏掌机的窗口本来就是横的,转它只会把竖屏布局
+     *     塞进横屏壳;顺带也不会把"系统不给转"误判成"系统坏了"。
+     *   · 应用内旋转只在全屏生效 —— 换画面层要重载媒体,代价大;小窗那套排版是
+     *     竖屏专用的。进全屏后下一跳会自己补正,不用等再转一次设备。
+     */
+    private var orientWatcher: OrientationEventListener? = null
+    private var orientAuto = true        // false = 用户按"切换方向"手动钉死了
+    private var physLand: Boolean? = null
+    private var offSince = 0L
+    private val orientTick = object : Runnable {
+        override fun run() {
+            evalAutoOrient()
+            window.decorView.postDelayed(this, ORIENT_TICK_MS)
+        }
+    }
+
+    private fun startOrientWatch() {
+        if (orientWatcher != null) return
+        if (!systemAutoRotate()) return                       // 用户锁了系统方向
+        if (app.physW == 0 || app.physW > app.physH) {
+            // 首帧还没量到画布尺寸,稍后再试(量到了就能判竖屏/横屏)
+            if (app.physW == 0) window.decorView.postDelayed({ startOrientWatch() }, 1500L)
+            return
+        }
+        val l = object : OrientationEventListener(this) {
+            override fun onOrientationChanged(deg: Int) {
+                if (deg == ORIENTATION_UNKNOWN) return        // 平放/颠簸
+                val land = classifyLand(deg) ?: return
+                if (land != physLand) {
+                    physLand = land
+                    offSince = 0L                             // 方向刚变,重新开始计时
+                }
+            }
+        }
+        if (!l.canDetectOrientation()) return
+        orientWatcher = l
+        l.enable()
+        window.decorView.postDelayed(orientTick, ORIENT_TICK_MS)
+        Log.log("自动旋转监听已开启 系统开关=开 窗口=${app.physW}x${app.physH}")
+    }
+
+    private fun stopOrientWatch() {
+        orientWatcher?.disable()
+        orientWatcher = null
+        window.decorView.removeCallbacks(orientTick)
+        offSince = 0L
+    }
+
+    /** 系统"自动旋转"开关。读不到时按开着处理(交给 manifest 的 fullSensor)。 */
+    private fun systemAutoRotate(): Boolean = try {
+        Settings.System.getInt(contentResolver, Settings.System.ACCELEROMETER_ROTATION, 0) == 1
+    } catch (e: Exception) {
+        true
+    }
+
+    /** 倾角 → 是否横着拿。中间地带返回 null 维持上次判定(防在临界角来回抖)。 */
+    private fun classifyLand(deg: Int): Boolean? = when {
+        deg in 55..125 || deg in 235..305 -> true
+        deg < 25 || deg > 335 || deg in 155..205 -> false
+        else -> null
+    }
+
+    /** 现在"看起来"是横屏吗:系统转了看配置,应用内转过要看 rot90 后的转置结果。 */
+    private fun logicalLandscape(): Boolean =
+        if (app.rot90) resources.configuration.orientation != Configuration.ORIENTATION_LANDSCAPE
+        else resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    private fun evalAutoOrient() {
+        if (app.splash || !orientAuto) { offSince = 0L; return }
+        // 只有竖屏窗口归我们管:横屏掌机的窗口本来就是横的,转它只会把竖屏布局塞进横屏壳,
+        // 而且会把"系统不给转"误判成"系统坏了"
+        if (app.physW == 0 || app.physW > app.physH) { offSince = 0L; return }
+        val land = physLand ?: return
+        if (logicalLandscape() == land) { offSince = 0L; return }
+        val t = SystemClock.uptimeMillis()
+        if (offSince == 0L) { offSince = t; return }
+        if (t - offSince < ORIENT_STABLE_MS) return
+        offSince = t                                          // 每跳一次重新计,避免连着叠
+        if (!sysRotateBroken) {
+            sysRotateBroken = true
+            Log.log("自动旋转:系统未跟随物理方向,改用应用内强制旋转")
+            return
+        }
+        // 应用内旋转只在播放页全屏有意义(横屏窗口已在上面过场拦住)
+        if (app.page != PAGE_PLAYER || !app.fullscreen) return
+        if (app.rot90 != land) {
+            Log.log("自动旋转(应用内)→ ${if (land) "横屏" else "竖屏"}")
+            app.setRot90(land)
+        }
+    }
+
     private fun toggleOrientation() {
+        orientAuto = false      // 手动钉方向之后自动跟随让路,直到退出全屏/离开播放页
         val land = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         // 已经是应用内旋转:再按一次转回物理方向
         if (app.rot90) {
@@ -175,6 +286,7 @@ class MainActivity : ComponentActivity() {
     
     /** 退出全屏/离开播放页:恢复 fullSensor 自动旋转。 */
     private fun releaseOrientation() {
+        orientAuto = true       // 重新交回传感器
         if (orientLock == 0) return
         orientLock = 0
         orientConfirmed = false
@@ -265,6 +377,8 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         app.gamepad = Pad.hasGamepad()
+        // 方向跟随只在亮屏时跑,后台关掉省电(也避免糊里糊涂把播放转了)
+        window.decorView.post { startOrientWatch() }
         // QA:sim_size.txt 可能在后台时被改过,回来重读一次
         Cfg.loadSimSize(applicationContext)
         // 从权限页/后台回来要把亮度恢复(系统会把窗口亮度带歪)
@@ -290,8 +404,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
+        stopOrientWatch()
         app.saveState()
         app.savePos()
+        // 写盘改成异步了,切后台要同步落干净 —— 安卓随时可能直接杀进程
+        com.mumu.video.core.Store.flush()
+        com.mumu.video.core.Log.flush()
     }
 
     override fun onDestroy() {
@@ -348,7 +466,13 @@ fun Root(act: MainActivity, app: AppState) {
     }
     androidx.compose.runtime.LaunchedEffect(Unit) {
         while (true) {
-            withFrameNanos { ns -> frame.longValue = ns }
+            withFrameNanos { ns ->
+                frame.longValue = ns
+                // 在帧的动画阶段发布画面框变化。绝不能在 Canvas 绘制块里写
+                // boxRev:draw 阶段写 snapshot state 不会让 PlayerSurface 重组,
+                // 画面层会永远停在首次组合时的 0×0(有声音没图像)。
+                app.publishBox()
+            }
         }
     }
     // 这里不能铺背景:SurfaceView 在窗口下面,窗口一旦不透明视频就看不见了。
@@ -366,3 +490,6 @@ fun Root(act: MainActivity, app: AppState) {
 /** 亮度那档的百分比显示。 */
 fun AppState.brightnessPct(): Int =
     if (brightness < 0f) -1 else (brightness * 100).roundToInt()
+
+private const val ORIENT_TICK_MS = 700L
+private const val ORIENT_STABLE_MS = 1200L

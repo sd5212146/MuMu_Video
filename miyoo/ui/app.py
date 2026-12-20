@@ -378,9 +378,10 @@ class App:
             qidx = int(st.get("qidx") or 0)
         except (TypeError, ValueError):
             return
-        vids = [v for v in self.library.videos if v.path == path] if path else []
+        _one = self.library.find(path) if path else None
+        vids = [_one] if _one else []
         if queue:
-            idx = {v.path: v for v in self.library.videos}
+            idx = self.library._path_idx
             items = [idx[p] for p in queue if p in idx]
             if items:
                 self.playlist.set_list(items, qidx)
@@ -1106,7 +1107,7 @@ class App:
         """扫描完成后重连队列:启动时从 state.json 恢复的路径在扫描前查不到
         实体,不重连就会一直是空队列(mu_music 同款问题)。"""
         try:
-            idx = {v.path: v for v in self.library.videos}
+            idx = self.library._path_idx
             items = [idx[p] for p in [v.path for v in self.playlist.items]
                      if p in idx]
             if items:
@@ -1133,7 +1134,7 @@ class App:
         if path is None:
             return
         import threading
-        video = next((v for v in self.library.videos if v.path == path), None)
+        video = self.library.find(path)
         if video is None or vl.load_thumb(video, THUMB_GEN_W, THUMB_GEN_H):
             return
 
@@ -2039,6 +2040,8 @@ class App:
         if k == "rescan":
             self.library.videos = []
             self.library.by_folder = {}
+            self.library._reindex()   # 路径索引与分组缓存得跟着清,
+            #                          否则空列表这几帧仍拿得到旧索引
             self._toast(tr("正在扫描…"))
             self._scan_async()
         elif k == "clear_thumb":

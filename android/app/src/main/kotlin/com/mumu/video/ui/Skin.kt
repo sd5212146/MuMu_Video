@@ -42,7 +42,12 @@ class Skin(var m: Metrics, val pal: Palette) {
     val hits = ArrayList<Hit>()
 
     private val paintCache = HashMap<Int, Paint>()
-    private val clipCache = LinkedHashMap<Triple<String, Int, Int>, String>()
+    /** 裁字结果缓存。长列表滞动时进出屏的标题很多,整表 clear 会让缓存形同虚设,
+     *  改成按访问序逐出(measureText 每帧每条都要跑,不缓存就是逐帧量几百个字符串)。 */
+    private val clipCache = object : LinkedHashMap<Triple<String, Int, Int>, String>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Triple<String, Int, Int>, String>?) =
+            size > 1024
+    }
     private var tf: Typeface = Typeface.create("sans-serif", Typeface.NORMAL)
     private var tfBold: Typeface = Typeface.create("sans-serif", Typeface.BOLD)
 
@@ -140,7 +145,7 @@ class Skin(var m: Metrics, val pal: Palette) {
                 t + "…"
             }
         }
-        if (clipCache.size > 512) clipCache.clear()
+        if (clipCache.size > 2048) clipCache.clear()
         clipCache[key] = out
         return out
     }

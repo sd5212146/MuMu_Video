@@ -13,7 +13,7 @@
 | --- | --- |
 | 目录 | `android/`(Gradle 工程,与 `h700/`、`miyoo/` 平级) |
 | 包名 | `com.mumu.video` |
-| 版本 | `0.3.1`(三端统一,不再带 `A` / `M` 后缀) |
+| 版本 | `0.3.2`(三端统一,不带后缀;0.3.1a 那一次加 a 的试验已改回来) |
 | 语言 | Kotlin + Jetpack Compose,**整屏自绘**(不是 Material 组件堆) |
 | 播放内核 | libVLC 3.7.8(`org.videolan.android:libvlc-all`) |
 | 目标机型 | 安卓掌机(RG5xx / Retroid / Odin 一类),横屏,有触摸屏 + 手柄 |
@@ -99,7 +99,7 @@ SurfaceView 的 surface 合成在窗口之下,窗口对应位置透明时视频�
 (`Skin.text(x, y, s, size, color, "lm")`),逐帧十几条文字时这条路最省。
 `nativeCanvas` 是 `androidx.compose.ui.graphics` 的扩展属性,要单独 import。
 
-### 4.1 画面层的三个坑(都踩过并修了,改动这块前必读)
+### 4.1 画面层的四个坑(都踩过并修了,改动这块前必读)
 
 1. **PlayerSurface 在组合阶段读的是普通字段,不会随 box 重组**。Root 不每帧
    重组后,`app.box` / `app.m.scale` 变化(小窗↔全屏、旋屏、多比例切换)不会
@@ -112,6 +112,35 @@ SurfaceView 的 surface 合成在窗口之下,窗口对应位置透明时视频�
 3. **切后台回来必须重挂画面**(见第 6 节 reattach):`onStop` 后 surface 销毁,
    libvlc 的 `AWindow.onSurfaceDestroyed()` 会主动 `detachViews()`,回来它
    自己不会接。另外别把画面层缩成 0×0 去"藏起来",同样会让 vout 丢 surface。
+4. **0×0 时绝不能调 `refreshSurfaces()`;而 `boxRev` 绝不能在绘制块里写**
+   (真机两个症状:有声音没图像 / 连声音也没)。
+
+   两个独立的机制叠在一起,分开说:
+   - **libVLC 侧**:`VideoHelper.updateVideoSurfaces()` 在 `getWidth()==0` 时走的不是
+     "暂不挂",而是 **`setVideoSurface(null, 0, 0)`** —— 把已有表面反过来清掉,日志就是
+     `E LibVLC/VideoHelper: Invalid surface size`。vout 建不起来 → 媒体停在"已解析但
+     没播"(`p.time` 返回 -1、`isPlaying()=false`,但 `p.length` 有值),**音频也不输出**。
+     用户看到的就是"没声音 + 第一次播放很慢"(进全屏会改 box 再触发一次,所以有时又能活)。
+   - **Compose 侧**:`boxRev` 原来是 `syncBox()` / `RootCanvas` 绘制块里 `++` 的。
+     **在 draw 阶段写 snapshot state 不会让读它的其它控件重组** → `PlayerSurface` 永远
+     停在首次组合时的 `size(0,0)`。而 Canvas 每帧按 `box` 画透明洞,洞位置是对的 ——
+     于是屏幕上看到一块窗口底色(`mu_bg` 砖红)而不是视频,这就是"有声音没图像"。
+
+   现在的正确分工(别改回去):
+   - `AppState.publishBox()` 在 `Root` 的 `withFrameNanos` 回调里调(**帧的动画阶段**,
+     在 composition/layout 之前)比对 box/m.scale/rot90/physW/physH 并 `boxRev++`;
+     `boxRev` 是 `private set`。`syncBox()` 只改 `box` 字段,不再写状态。
+   - `AppState.bindHost()`:**`attach()` 无条件做**(`attachViews` 的职责就是创建那个
+     SurfaceView,不挂它画面层永远不存在 → 有声音没图像,我上一手就这么坏的);
+     但 `host.width/height <= 0` 时**跳过 `refreshSurfaces()`**。
+   - `onSizeChanged` 报的 w/h 与 `host.width` 不同步(回调时 view 还是 0),不要拿
+     报值代替判断 —— 实测靠 libVLC 自己的 OnLayoutChangeListener 补上就行。
+   - `playVideo`/`reloadCurrentAt` 里那句 `player?.refreshSurfaces()`(为了修"小窗切集
+     有声无图"加的)必须包 `if (surfaceReady())`。
+   - `onFrame` 里有两层兜底:`startPending`(装载时表面还没尺寸 → 尺寸到位后补
+     `play()`)与起播看门狗(`!playing && pl.rawTime() < 0 && t - startAt > 1.5`)。
+     ⚠ 看门狗的时间戳**必须用 `startAt` 而不是 `loadAt`**:`loadAt` 会被上面
+     "起播后补探轨道"每 1.5s 重置,复用会让看门狗变成死代码(真机踩到)。
 
 ## 5. 布局基准:短边 480 虚拟像素(多比例统一方案)
 
@@ -186,6 +215,27 @@ SET_ROW_H=58 / OPT_ROW_H=52 / THUMB_W=84 / THUMB_H=47 / SET_GAP=6`
   否则 Opaque 帧喂不进 CPU 滤镜,报 Failed to create video converter)→ 视频
   转是转了,但**字幕不跟着转**(VLC 的 spu 叠加不吃滤镜),弃用。
 
+### 5.2 自动旋转(传感器跟随;系统优先,应用内兜底)
+
+5.1 那套只在用户**按了「旋转」钮**之后才跑。现在播放中还跟着物理方向自动转,
+`MainActivity` 里一组 `orient*` 字段 + `OrientationEventListener`:
+
+- 开监听有三条前提:画布已量到尺寸(`app.physW/physH`,首帧才有,所以 onResume 里
+  `post{}` + 1.5s 重试)、`Settings.System.ACCELEROMETER_ROTATION==1`(用户没锁
+  系统方向)、`canDetectOrientation()`(设备有姿态传感器)。任一不满足就不注册,
+  横屏掌机因此完全不受影响。
+- **不主动请求系统旋转**:manifest 已是 `fullSensor`,系统能转就自己转到位。我们
+  只做校验 —— 每 700ms 一跳,把传感器判定的物理方向与 `logicalLandscape()`
+  (rot90 时取配置的反面)对比,稳定偏离 >1.2s 仍不一致才认定 `sysRotateBroken`,
+  之后才动 `app.setRot90()`。阈值不是随手写的:RotationVector 平滑 + 系统转屏动画
+  会短暂偏离,判太快会把正常手机误杀。
+- 倾角分档带滞回(`classifyLand`:55~125/235~305=横,0~25/155~205/335~360=竖,
+  中间地带维持上次),`ORIENTATION_UNKNOWN`(平放)直接丢。
+- 只在**播放页 + 全屏**应用 rot90:换画面层要重载媒体,小窗那套排版是竖屏专用。
+  进全屏后下一跳自己补正,不需要再转一次设备。
+- 用户按「切换方向」= 手动钉死 → `orientAuto=false` 让路;`releaseOrientation()`
+  (退出全屏/离开播放页)恢复自动。onPause `stopOrientWatch()` 断传感器。
+
 字号一律用 px 换算(`m.sp(size)` 实际返回像素值给 Paint),**不跟系统字体
 缩放走** —— 这是掌机皮肤,系统把字号调大 30% 会把九行列表挤崩。
 
@@ -242,6 +292,15 @@ instance`,VLC-std 那行才写着 `unknown option`)。现在只传 `--no-osd` �
   拖进度条=跳转。热区是绘制时顺手 `Skin.hit()` 登记的,**不做成 state**
   (在 draw 里写 snapshot state 会触发重组循环),用一个普通 ArrayList,
   指针事件读上一帧的结果。
+- ⚠ **逐帧滚动的白名单要写全**:`gestures()` 里 `scrollPage` 原本只认视频库/设置
+  两页,漏了播放页 → 小窗里拖播放列表时拖动过程中什么都不发生,松手才落到
+  `vertical()` 的亮度/音量(竖屏机队列铺满整宽,表现就是"一拖就调亮度")。
+  现在小窗播放页落在队列面板上的竖拖由 `dragQueue` 按帧接管。
+- 播放列表原来没有独立滚动量(`topI` 由光标反推),所以光改手势没地方写。加了
+  `AppState.queueTop`(-1=自动跟随当前集)+ `queueAutoTop/queueVisibleRows/
+  queueItemCount`(renderQueuePanel 每帧回写,普通字段不是 state)。`beginQueueDrag()`
+  在条目装不满一屏时返回 false → 不接管,松手仍按亮度/音量,掌机老习惯不拆。
+  热区标签:整块面板 `"queue"`、行 `"q0"…`,`isQueueTag()` 两种都认。
 - 顶部提示条两套:接了手柄给按键(`↑↓ 选择`),纯触摸给手势(`点按 进入`),
   由 `Pad.hasGamepad()` 决定。
 - ⚠ **`Skin.hit()` 的 `onTap` 必须是最后一个参数**。写成 `hit(..., "nav1") { 动作 }`
@@ -267,6 +326,30 @@ instance`,VLC-std 那行才写着 `unknown option`)。现在只传 `--no-osd` �
   (`settings.json` / `library.json` / `favorites.json` / `state.json`),
   所以从卡上的备份目录手工搬库是可行的。写入一律"先 .tmp 再改名"。
 
+### 8.1 落盘/日志一律挪出主线程(起播慢的根)
+
+起播路径 `playVideo()` → `VlcPlayer.load()` 原本全程在主线程,三处白等闪存:
+
+| 位置 | 原来 | 现在 |
+| --- | --- | --- |
+| `Vlc.load()` | `probeSize()` 在 `p.play()` **之前**同步跑 `MediaMetadataRetriever.setDataSource` —— 完整开一遍文件(大 MKV 几百 ms~几秒),还跟 VLC 抢同一文件的 I/O,而返回值只喂信息区那行分辨率标签 | 丢 `probeExec` 单线程池,`@Volatile loadGen` 防后台探完盖掉新片的尺寸 |
+| `Log.log()` | 每条 `File(p).appendText()` = 开+写+关,在调用线程。起播一次十几条、touch down/up 各一条、长按快进每秒 8 条、心跳 3 秒一条 | `ConcurrentLinkedQueue` + 守护线程批量 `FileWriter(append)`;空转 2s 自收,下次写再拉起。logcat 仍同步打 |
+| `Store.save*` | 同步写;`set("volume")` 每步整份重写 settings.json | `enqueue(tag, job)` 同 tag 只留最新一份 + 单线程池执行;`onPause`/`quit()` 里 `Store.flush()`/`Log.flush()` 同步落干净(断电丢设置是母体踩过的坑) |
+
+坑:传进 `saveDb/saveSettings/saveFavs` 的都是**活跃集合**(settings 还会继续改,
+缩略图后台线程也会改 `durs`),所以快照必须在调用线程同步做完再丢后台,否则
+`ConcurrentModificationException`。`wlock` 罩住"写 tmp+改名",防 flush() 与后台线程
+同时写同一个 `.tmp`。`SimpleDateFormat` 不是线程安全的,`stamp()` 里加了锁。
+
+另:改成"启动不自动播"之后,`LibVLC(ctx,args)` + `MediaPlayer(libVLC)` 那笔
+(≈dlopen 45MB 原生库,两三百 ms)被推迟到用户按播放那一刻 → 表现为"冷启后第一
+部特别慢、后面正常"。现在 `onCreate` 末尾 `decorView.post { app.startPlayer() }`
+趁启动页 1.6s 预热(`startPlayer` 自己有 `if (player != null) return`,空操作)。
+
+还剩一条没动、需要真机判:续播时 `pendingSeek` 是在 `Playing` 事件里补一次
+`setTime`,等于起播后再 seek 一趟;换成媒体级 `:start-time=<秒>` 可以一遍到位,但
+libvlc_new 对认不出的参数是直接拒建实例的(见 6 节),得先确认这固件吃不吃。
+
 ## 9. 与母体的功能差异(有意为之)
 
 | 母体 | 安卓 | 原因 |
@@ -278,7 +361,72 @@ instance`,VLC-std 那行才写着 `unknown option`)。现在只传 `--no-osd` �
 | 长按 MENU 退出 | 视频库首页连按两次 B / 返回键 | 安卓没有等价键 |
 | 进度条拖拽(待办) | 已做(触摸必需) | 触摸端没有方向键长按那种手感 |
 
-## 10. 真机验证进度(下次接手先看这里)
+## 10. 大列表性能(视频多时卡顿的四个因)
+
+实测过一组数字(HiBy M300,640×1280,20 次滑动视频库列表):
+
+| | 帧数 | Jank | 50 分位 | Slow issue draw commands |
+| --- | --- | --- | --- | --- |
+| 修前 | 429 | 100% | 32ms | 429 |
+| 修后 | 430 | 0% | 18ms | 0 |
+
+⚠ **这组对比有混淆因素**:修前那次整屏缩略图都是占位图(磁盘缓存为空,后台 MMR
+正在狂抽帧),修后那次缩略图已经生成好了。所以不能把全部提升归给下面的改动。
+要定论得先 设置→清空缩略图缓存 再重测冷缓存路径。
+
+四个因(按影响从大到小):
+
+1. **每帧重建全量集合** —— `folderGroups()` 每帧建一个 N 条目的 HashSet,
+   `videosOf("__fav__"/"__recent__")` 每帧建一个 N 条目的 HashMap,`videosOf("__all__")`
+   每帧整表拷贝。改成版本号缓存(`ver` + `groupsCache` + `listCache` + `pathIdx`)。
+2. **缩略图内存缓存"满 60 就 clear 整表"** —— 一屏+预读牵进 60 张后,下一帧把正在
+   显示的全丢了 → 长列表滞动时逐帧重解码 JPEG。改 LRU(accessOrder + removeEldestEntry,
+   上限 48 张 RGB_565 ≈ 5.4MB)。
+3. **渲染路径每帧排缩略图生成任务** —— `videoRow/gridCell/queueRow` 缺图就调
+   `library.queueOne(path)`,一屏十几行×60fps。抽一帧要几百 ms,把 CPU 吃光。改成
+   `thumbWanted` 每帧收集、`settleThumbs()` 等可见集合稳定 300ms 才排一次队列。
+4. **每帧 stat + MD5** —— `loadThumb` 开头 `Cfg.thumbDir.exists()`、`thumbFile` 算
+   MD5,都是每行每帧一次。改成 `thumbDirReady()` 一次性 + `fileCache` 按 path+尺寸记。
+
+⚠ `videosOf()` 现在返回**共享缓存列表**,调用处只能读不能改。已核对过全部调用点
+(`playVideo` 的 `queue.clear(); queue.addAll(items)` 写的是 queue 不是 items);
+但 `playVideo` 里那句 `if (items !== queue)` 的保护现在多了一层含义 —— 万一以后
+有人把 `videosOf` 的返回值直接当 queue 用,会把库本身清掉。
+
+另:Python 两端(h700/miyoo)的 `vlibrary.py` 同步加了 1/2/4 三项;第 3 项不需要——
+母体本来就是 `_queue_thumbs()` 在光标/翻页时整替队列,而且 `_maybe_thumbs()` 在
+播放中直接不抽帧。`_lock` 改成 RLock(`_reindex()` 是持锁被 `scan()` 调的);
+自检脚本会直接改 `library.videos` 而不走 scan(),所以加了 `_ensure_idx()` 兜底。
+
+## 11. 启动图标:为什么必须用自适应图标
+
+安卓 8+ 的启动器对**非自适应图标**会先垫一块白色圆角底板再做遮罩(icon
+normalization)。旧版 `make_android_icon.py` 刻意把四角做成真透明,那块白底板就
+露出来了 —— 用户报的"图标有白框"就是这个。
+
+现在 `make_android_icon.py` 产三套:传统 `ic_launcher.png`(**整幅不透明**,
+安卓 8 以下与不吃 adaptive 的启动器兜底)、`ic_launcher_round.png`、以及
+`drawable-*/ic_launcher_{background,foreground}.png` + `mipmap-anydpi-v26/*.xml`。
+背景层 = 取 logo 四角做的红渐变满幅(不能直接缩 logo,那样白色图形会在背景
+里留残影,与前景叠成重影);前景层 = `white_mark()` 用 min(绿,蓝) 通道抠掉红底
+只留白色图形,缩到画布的 58%(安全区 66dp/108dp ≈ 61%,留余量防遮罩削边)。
+
+⚠ **启动页的 logo 不能用 `R.mipmap.ic_launcher`**:加了 anydpi-v26 之后
+`BitmapFactory.decodeResource` 对 adaptive XML 返回 null。现在用同图另存的
+`R.mipmap.ic_brand`(`AppStateBase.splashLogo()`)。
+
+## 12. 自动旋转只在竖屏窗口上生效
+
+`startOrientWatch()`/`evalAutoOrient()` 开头都卡 `app.physW > app.physH` 直接退出。
+除了排版考虑,更关键的是防误判:横屏掌机(OEM 把面板钉死在横屏)传感器一变
+就会被当成"系统不跟随"而误置 `sysRotateBroken`,把后面手动按钮的行为带歪。
+
+真机现场:HiBy M300 出厂 `accelerometer_rotation=0`(系统自动旋转是关的),
+按需求这种情况下**不该自动转**,所以验这一项要先在系统设置里把开关打开。
+打开后日志会出 `自动旋转监听已开启 系统开关=开 窗口=640x1280`(已验到这一条;
+实际转动设备后的跟随效果尚未验)。
+
+## 13. 真机验证进度(下次接手先看这里)
 
 已在一台安卓 14 / arm64 的真机(SM-F731B,三星折叠屏,只用**外屏**)上跑过。
 
@@ -630,3 +778,101 @@ wmv/rmvb、`hwdec=no` 仍未验。
   (含退出移到设置最外层、右滑快进/左滑快退、手柄键位、恢复初始设置)。
 - `make_release_android.ps1` 重打 `MuMuVideo-Android v0.3.1.zip`(3 条目 26.59MB,
   内 MuMuVideo.apk sha==app-release.apk; Readme 首行 v0.3.1 且含右滑快进); release 只剩 3 个 zip。
+
+### 2026-12-21 晚(竖屏安卓机:小窗拖列表 / 起播慢 / 自动旋转)
+
+- 用户接了一台**竖屏**安卓机,报两个问题:① 小窗模式下播放列表拖不动,一拖就调亮度;
+  ② 有时起播特别慢。追加需求③ 播放时跟传感器自动旋转(系统优先,不行用我们的强制旋转)。
+- ① 根因:`Host.kt` `gestures()` 的 `scrollPage` 只列了 LIBRARY/SETTINGS,漏了播放页;
+  加上 `renderQueuePanel` 的 `topI` 由光标反推、没有独立滞动量。改动:
+  `AppState.queueTop/queueAutoTop/queueVisibleRows/queueItemCount` + `beginQueueDrag()/
+  dragQueue()/focusQueue()`;`renderQueuePanel` 每帧回写这三项并登记整块面板热区
+  `"queue"`(行 `"q$k"` 在后、优先级仍更高);`gestures()` 新增 `dragQueue` 逐帧接管,
+  松手时 `if (dragQueue) Unit` 不再吃第二遍;`pickQueue/playVideo/focusQueue/各方向键
+  改 queueSel` 处均复位 `queueTop=-1`。条目不满一屏时 `beginQueueDrag()` 返回 false,
+  不接管 → 旧行为(亮度/音量)保留,掌机零回归。
+- ② 根因三处主线程 I/O + 一处首次开销,全部改掉(详因见 8.1):
+  `Vlc.kt` `probeSize` 进后台池、`Log.kt` 落盘改异步批量、`Store.kt` 写盘改
+  同 tag 去重的后台队列、`MainActivity.onCreate` 末尾 post 一次 `startPlayer()` 预热。
+  `onPause`/`quit()` 里补 `Store.flush()` + `Log.flush()`。
+- ③ `MainActivity` 新增 `orientWatcher/orientAuto/physLand/offSince/orientTick` 与
+  `startOrientWatch/stopOrientWatch/systemAutoRotate/classifyLand/logicalLandscape/
+  evalAutoOrient`(详见 5.2)。只接竖屏窗口,横屏掌机不进这条路径。
+- release 已重编通过(BUILD SUCCESSFUL,`Dev/release/MuMuVideo-Android v0.3.1-release.apk`
+  50.7MB)。⚠ **尚未安装、三项均未真机验**:adb 列出一台 `unauthorized`,需要在设备上
+  点"允许 USB 调试"后才能 `adb install -r`。验时先看 `adb logcat -s MuMuVideo` 里的
+  "自动旋转监听已开启 / 系统未跟随 / 拖列表" 几条。
+
+### 2026-12-21 晚二(用户验收通过 → 图标白框 / 大列表卡顿 / 版本统一 0.3.2)
+
+- 用户反馈上一轮三项**实测没问题**。本轮三件事:桌面图标有白框、视频多时
+  列表(视频库 + 播放页队列)非常卡、版本号统一 0.3.2(去掉上一轮加的 a)。
+- 图标:根因是安卓 8+ 启动器给非自适应图标垫白色底板,而旧脚本刻意把四角
+  做成真透明。重写 `Dev/tools/make_android_icon.py` 产三套资源 + 新增
+  `res/mipmap-anydpi-v26/ic_launcher{,_round}.xml`、manifest 补 `roundIcon`。
+  连带修了一个坑:启动页 `decodeResource(R.mipmap.ic_launcher)` 在 adaptive XML
+  存在时返回 null → 改用同图另存的 `R.mipmap.ic_brand`(见第 11 节)。
+- 性能:四个因全部改掉(见第 10 节)。三端同步 —— `VideoLibrary.kt` 与
+  `h700/core/vlibrary.py`、`miyoo/core/vlibrary.py`(两文件前 258 行本来完全一致);
+  Python 侧 `_lock` 改 RLock、`_ensure_idx()` 兜底自检脚本直接改 `library.videos` 的
+  用法,`h700/miyoo ui/app.py` 四处 `library.videos` 线性扫换成 `library.find()`/`_path_idx`,
+  rescan 伪操作补 `_reindex()`。`py_compile` 四个文件均通过。
+- 版本:`h700/core/config.py`、`miyoo/core/config.py`、`Cfg.kt` 均 `0.3.2`,
+  `build.gradle.kts` versionCode 31→32 / versionName `0.3.2`;`Updata.txt` 新增 v0.3.2
+  条目;三份 readme 首行、`Dev/tools/README.md` 版本表同步。
+- 真机(HiBy M300,安卓 13,640×1280):`v0.3.2 启动` ✓、`libVLC 就绪 0.3s`(预热生效)
+  ✓、`自动旋转监听已开启 窗口=640x1280` ✓(前提是我把 `accelerometer_rotation` 置 1;
+  这台机出厂是 0,已改,要还原得手动关)、无异常。列表滑动 gfxinfo 从 100% jank/32ms
+  到 0% jank/18ms,但**有混淆因素**(修前缩略图缓存为空),详见第 10 节。
+- 待做:`Dev/release/MuMuVideo-Android v0.3.1.zip` 还是旧的,本轮未重打发布 zip;
+  h700 / miyoo 两端本轮**未部署未实测**。
+
+### 2026-12-21 晚三(打包发布后用户报"没声音 + 没图像" → 画面层 0×0)
+
+- 用户验收图标与列表后报两个问题:设备没声音(我改的)、第一次播放慢;跟进又报
+  "没图像"。两个其实是同一个 bug 的两面,详见第 4.1 节第 4 条。
+- 真机取证(不靠推断):heartbeat 里 `pos=-0.0 play=false load=true dur=有值`
+  = libVLC 已解析媒体但从未进播放态;同时 logcat 有
+  `E LibVLC/VideoHelper: Invalid surface size` 若干条;截图则显示画面框位置完全
+  正确、但洞里透出来的是 `mu_bg` 砖红 → 表面根本没创建。
+- 上一轮我把 `startPlayer()` 预热到 `onCreate`,使"表面还是 0×0"的窗口从 0 拉长
+  到 2s,把一直存在的竞态变成必现。
+- 我第一版修坏了:在 `bindHost` 里把 `attach()` 也一起挡在 0×0 外面 →
+  `attachViews` 没执行 → SurfaceView 根本没被创建 → **有声音没图像**。
+  正确边界:`attach()` 无条件做,只挡 `refreshSurfaces()`。
+- 还修了一个真 bug:`boxRev` 原来在 Canvas 绘制块里 `++`,**draw 阶段写 snapshot
+  state 不会触发其它控件重组** → `PlayerSurface` 永远停在 `size(0,0)`。新增
+  `AppState.publishBox()`,改在 `Root` 的 `withFrameNanos` 回调(帧的动画阶段)里
+  比对并发布;`boxRev` 改 `private set`;`syncBox()` 不再写状态。
+- 看门狗时间戳从 `loadAt` 换成独立的 `startAt` —— `loadAt` 被"起播后补探轨道"
+  每 1.5s 重置,复用会让看门狗彻底不触发(日志里一次都没出现)。
+- 中途遇到 `mergeDexRelease FAILED` + `classes.dex` 乱码:前面被我取消的构建把
+  dex 中间产物写断了。`gradlew :app:mergeDexRelease :app:packageRelease
+  --rerun-tasks` 重跑即可(文件删不掉,DeleteFile 不进回收站)。
+- 最终实测(HiBy M300):`画面层尺寸 613x345` ✓、`Invalid surface size` **0 次**
+  ✓、点队列到 `play=true` 约 **0.7s** ✓、截图有真实视频帧与字幕 ✓。
+  桌面截图也确认图标白框已消失。
+- 发布包已重打:`MuMuVideo-Android v0.3.2.zip`(3 条目 26.82MB,内 APK 与
+  `app-release.apk` SHA256 一致)。仍未提交、未推 GitHub、未建 release(用户选择
+  "就停在打包");h700 / miyoo 本轮性能改动依旧**未部署未实测**。
+- 设备侧改动:`accelerometer_rotation` 0→1(验自动旋转用)、媒体音量 0→8/15
+  (上一轮我按调试规矩压到 0 就是"没声音"的另一半原因,已恢复)。
+
+### 2026-12-21 晚四(全屏控件再点即收)
+
+- 用户报:全屏播放时点屏唤出控件,再点应**立即消失**。原 `fsTap()` 每下都是
+  `showCtrl()`(只重置 3.5s 计时),点不掉。
+- 改为:控件显示中且正在播 → `hideCtrl()`(新增,`ctrlUntil=0.0` + `fsFocus=-2`);
+  其余单击 `showCtrl()`;控件收起时 0.35s 内两下仍是暂停/继续(双击会用 -1.0
+  sentinel 吃掉时间戳,免三连击再算双击)。暂停时控件恒显(`!playing || ctrlShown()`),
+  不给单点收起 —— 否则暂停时用户就没有控件层可用了。
+- 真机验(HiBy M300):日志 `hits=1 → fs-tap`(收起态)→ 再点 `hits=10 → fs-tap`
+  (控件已注册 10 个热区),截图 fs_2_tap_show.png 有完整控件层、fs_3_tap_hide.png
+  只剩视频+字幕。release 已重打。
+- 启动页:**一律落在中间"播放"页 + 小窗 + 不自动播,等用户操作**(用户确认的期望,
+  不是要改成视频库)。原来 `restoreState()` 按 `state.json` 的 page 恢复 —— 上次停在
+  设置/视频库启动就跑那边去了。现在 `restoreState()` 里 `page = PAGE_PLAYER`
+  写死、`fullscreen = false`,其余(队列/断点/分组)照旧恢复,进播放页就能看到
+  上次那部片子的封面 + 播放钮。日志文字 `恢复页面=$page` → `启动进播放页`。
+  ⚠ 验证时注意:按 HOME 后再 `am start` 只是把后台进程恢复,页面不会重置(正常);
+  要验"启动"必须 `am force-stop` 先杀进程。

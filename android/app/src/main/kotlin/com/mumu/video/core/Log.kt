@@ -26,6 +26,17 @@ object Log {
     private var errCount = 0
     private val fmt = SimpleDateFormat("MM-dd HH:mm:ss", Locale.US)
 
+    /**
+     * 落盘先攒在这个队列里,由后台线程一批写完。
+     *
+     * 原来是每条 `File(p).appendText()` —— 开文件+写+关三步,还是在调用线程
+     * 上。起播一次要打十几条、触摸 down/up 各一条、长按快进每秒 8 条、心跳
+     * 3 秒一条,全排在 UI/渲染线程等闪存,是"起播慢 + 拖条卡"的来头之一。
+     * logcat 仍然同步打,`adb logcat -s MuMuVideo` 不受影响。
+     */
+    private val queue = java.util.concurrent.ConcurrentLinkedQueue<String>()
+    @Volatile private var writer: Thread? = null
+
     fun init(extra: Map<String, Any?> = emptyMap()) {
         t0 = System.currentTimeMillis()
         path = try {
@@ -63,15 +74,64 @@ object Log {
 
     fun log(msg: String, level: String = "I") {
         val up = if (t0 > 0) "%.1fs".format((System.currentTimeMillis() - t0) / 1000.0)
-        else fmt.format(Date())
+        else stamp()
         val line = "[$level] $up $msg"
         ALog.i(TAG, line)
         if (!enabled) return
-        try {
-            val p = path ?: return
-            File(p).appendText("${fmt.format(Date())} $line\n")
-        } catch (e: Exception) {
-            enabled = false
+        queue.add("${stamp()} $line\n")
+        ensureWriter()
+    }
+
+    /** SimpleDateFormat 不是线程安全的(渲染线程与缩略图线程都会写日志)。 */
+    private fun stamp(): String = synchronized(fmt) { fmt.format(Date()) }
+
+    private fun ensureWriter() {
+        synchronized(lock) {
+            if (writer?.isAlive == true) return
+            val t = Thread { flushLoop() }
+            t.isDaemon = true
+            t.name = "mumu-log"
+            writer = t
+            t.start()
+        }
+    }
+
+    /** 空转约 2s 后自己收摊;下次再写日志会重新拉起来,不长期占线程。 */
+    private fun flushLoop() {
+        var idle = 0
+        while (idle < 50) {
+            val first = queue.poll()
+            if (first == null) {
+                idle++
+                try { Thread.sleep(40) } catch (e: InterruptedException) { return }
+                continue
+            }
+            idle = 0
+            val sb = StringBuilder(first)
+            while (true) { sb.append(queue.poll() ?: break) }
+            synchronized(lock) {
+                try {
+                    val p = path ?: return
+                    java.io.FileWriter(p, true).use { it.write(sb.toString()) }
+                } catch (e: Exception) {
+                    enabled = false
+                }
+            }
+        }
+    }
+
+    /** 退出前把队列里的同步落盘,否则最后几条现场(含崩溃前线索)会丢。 */
+    fun flush() {
+        val sb = StringBuilder()
+        while (true) { sb.append(queue.poll() ?: break) }
+        if (sb.isEmpty()) return
+        synchronized(lock) {
+            try {
+                val p = path ?: return
+                java.io.FileWriter(p, true).use { it.write(sb.toString()) }
+            } catch (e: Exception) {
+                enabled = false
+            }
         }
     }
 

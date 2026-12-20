@@ -13,6 +13,7 @@ import os
 import subprocess
 import threading
 import time
+from collections import OrderedDict
 
 from . import config
 
@@ -68,12 +69,32 @@ class VideoLibrary:
         self.scanning = False
         self.scan_done = 0
         self.scan_total = 0
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()   # RLock:_reindex() 是持着这把锁被 scan() 调的
         self.favs = self._load_json(config.FAV_FILE, [])
         self.pos = {}          # path -> {"pos":秒,"dur":秒,"t":时间戳}
         self.durs = {}         # path -> 时长秒(后台 ffprobe 回填,列表要显示)
         self.recent = []       # 最近播放的 path 列表(新在前)
         self._load_db()
+        # ---- 渲染缓存 ----
+        # 大库卡顿的根源:_rows()/_groups() 每帧都要 videos_of()/folder_groups(),
+        # 而这两个函数原本每次调用都重建全量集合(路径集、path→Video 索引、整表
+        # 拷贝)。视频上千时在 H700 这种单核 ARM 上直接掉帧。
+        # 统一按版本号失效:库/收藏/最近 任一变了就 +1,下面几个缓存自动作废。
+        # ⚠ videos_of() 现在返回共享列表,调用处只能读不能改。
+        self._ver = 1
+        self._groups_ver = -1
+        self._groups_cache = []
+        self._list_ver = -1
+        self._list_cache = {}
+        self._path_idx = {}
+        self._fav_set = set(self.favs)
+
+    def _invalidate(self):
+        with self._lock:
+            self._ver += 1
+            self._groups_ver = -1
+            self._list_ver = -1
+            self._list_cache = {}
 
     # ---- 持久化 ----
     def _load_json(self, path, default):
@@ -155,21 +176,52 @@ class VideoLibrary:
 
     def _reindex(self):
         by = {}
+        idx = {}
         for v in self.videos:
             by.setdefault(v.folder, []).append(v)
+            idx[v.path] = v
         self.by_folder = by
+        # 路径索引一次建好:分组计数、__fav__/__recent__ 取条目、后台线程按路径
+        # 找回条目,以前都是 O(n) 现搭现用
+        self._path_idx = idx
+        self._ver += 1
+        self._groups_ver = -1
+        self._list_ver = -1
+        self._list_cache = {}
 
     def count(self):
         return len(self.videos)
 
+    def find(self, path):
+        """按路径拿条目(O(1))。以前各处都是 next(v for v in videos if ...)。"""
+        return self._path_idx.get(path)
+
+    def _ensure_idx(self):
+        """自检脚本会直接改 library.videos 而不走 scan(),这里兜底重建索引。
+        只比长度(O(1));正常路径都由 _reindex() 维护。"""
+        if len(self._path_idx) != len(self.videos):
+            self._reindex()
+
     # ---- 分组 ----
     def folder_groups(self):
-        """返回音乐库同款的分组行:收藏 / 最近 / 全部 / 各目录。"""
+        """返回音乐库同款的分组行:收藏 / 最近 / 全部 / 各目录。
+
+        每帧都会调,所以带版本缓存(见 __init__ 注释);返回的列表也是共享的。
+        """
+        if self._groups_ver == self._ver:
+            return self._groups_cache
+        self._ensure_idx()
+        groups = self._build_groups()
+        self._groups_cache = groups
+        self._groups_ver = self._ver
+        return groups
+
+    def _build_groups(self):
         groups = []
         # ⚠ 计数必须与 videos_of() 的过滤判据完全一致。之前一个用
         #   `os.path.exists(p)`、一个用 `p in idx`,导致“最近播放”
         #   显示的数量与进去看到的条数不符(文件存在但没被扫进当前范围)。
-        lib = {v.path for v in self.videos}
+        lib = self._path_idx        # 键集就是"当前扫到的路径",不再现搭一份
         n_fav = len([p for p in dict.fromkeys(self.favs) if p in lib])
         n_rec = len([p for p in dict.fromkeys(self.recent) if p in lib])
         groups.append({"key": "__fav__", "name": "我的收藏", "n": n_fav})
@@ -189,20 +241,30 @@ class VideoLibrary:
         return ""
 
     def videos_of(self, key):
+        if self._list_ver != self._ver:
+            self._list_ver = self._ver
+            self._list_cache = {}
+        cached = self._list_cache.get(key)
+        if cached is not None:
+            return cached
+        self._ensure_idx()
+        out = self._build_videos_of(key)
+        self._list_cache[key] = out
+        return out
+
+    def _build_videos_of(self, key):
+        idx = self._path_idx
         if key == "__all__":
             return list(self.videos)
         if key == "__fav__":
-            idx = {v.path: v for v in self.videos}
-            out = [idx[p] for p in dict.fromkeys(self.favs) if p in idx]
-            return out or []
+            return [idx[p] for p in dict.fromkeys(self.favs) if p in idx] or []
         if key == "__recent__":
-            idx = {v.path: v for v in self.videos}
             return [idx[p] for p in dict.fromkeys(self.recent) if p in idx]
         return list(self.by_folder.get(key, []))
 
     # ---- 收藏 ----
     def is_fav(self, path):
-        return path in self.favs
+        return path in self._fav_set
 
     def toggle_fav(self, path):
         if path in self.favs:
@@ -210,7 +272,9 @@ class VideoLibrary:
         else:
             self.favs.insert(0, path)
             self.favs = self.favs[:500]
+        self._fav_set = set(self.favs)
         self._save_json(config.FAV_FILE, self.favs)
+        self._invalidate()
         return path in self.favs
 
     # ---- 续播位置 / 最近 ----
@@ -226,6 +290,7 @@ class VideoLibrary:
         self.recent.insert(0, path)
         self.recent = self.recent[:60]
         self.save_db()
+        self._invalidate()      # 最近播放的顺序变了,__recent__ 得重算
 
     def resume_of(self, path):
         rec = self.pos.get(path)
@@ -251,9 +316,10 @@ class VideoLibrary:
         if dur <= 0 or abs(self.durs.get(path, 0.0) - dur) < 0.5:
             return False
         self.durs[path] = round(dur, 1)
-        for v in self.videos:
-            if v.path == path:
-                v.dur = self.durs[path]
+        # 缓存列表里存的是同一个 Video 对象,改字段就可见,不用失效缓存
+        v = self._path_idx.get(path)
+        if v is not None:
+            v.dur = self.durs[path]
         return True
 
     # ---- 时长探测(列表里显示,可选) ----
@@ -270,8 +336,12 @@ class VideoLibrary:
 
 
 # ---- 缩略图 ----
-_thumb_mem = {}
+# 内存缓存当 LRU 用。原来是"满 60 就 clear 整表":一屏 + 预读牵进 60 条之后,
+# 下一帧又把正在显示的全丢了 → 长列表滚动时逐帧重开 PNG,在慢存储上最明显。
+_thumb_mem = OrderedDict()
+THUMB_MEM_MAX = 48
 _thumb_lock = threading.Lock()
+_thumb_path_memo = {}
 _ffmpeg_ok = None
 
 
@@ -313,8 +383,17 @@ def ffmpeg_available():
 
 
 def _cache_path(video, w, h):
+    """缓存文件名。算 MD5 不便宜,而渲染路径每帧都可能走到这里,记一次。"""
+    key = (video.path, video.size, w, h)
+    hit = _thumb_path_memo.get(key)
+    if hit is not None:
+        return hit
     tag = hashlib.md5(("%s|%d|%d" % (video.path, video.size, w)).encode()).hexdigest()
-    return os.path.join(config.THUMB_DIR, "%s_%dx%d.png" % (tag[:16], w, h))
+    path = os.path.join(config.THUMB_DIR, "%s_%dx%d.png" % (tag[:16], w, h))
+    if len(_thumb_path_memo) > 4096:
+        _thumb_path_memo.clear()
+    _thumb_path_memo[key] = path
+    return path
 
 
 def make_thumb(video, w=160, h=90, seek=None):
@@ -349,9 +428,10 @@ def load_thumb(video, w=160, h=90):
     """从缓存读缩略图(不生成)。命中内存则直接返回。"""
     key = (video.path, w, h)
     with _thumb_lock:
-        img = _thumb_mem.get(key)
-        if img is not None:
-            return img or None
+        if key in _thumb_mem:
+            img = _thumb_mem.pop(key)
+            _thumb_mem[key] = img          # 命中就提到最新端(LRU 序)
+            return img
     path = _cache_path(video, w, h)
     img = None
     if os.path.isfile(path):
@@ -361,9 +441,9 @@ def load_thumb(video, w=160, h=90):
         except Exception:
             img = None
     with _thumb_lock:
-        if len(_thumb_mem) > 60:
-            _thumb_mem.clear()
         _thumb_mem[key] = img
+        while len(_thumb_mem) > THUMB_MEM_MAX:
+            _thumb_mem.popitem(last=False)
     return img
 
 
@@ -379,4 +459,5 @@ def clear_thumb_cache():
         pass
     with _thumb_lock:
         _thumb_mem.clear()
+    _thumb_path_memo.clear()
     return n

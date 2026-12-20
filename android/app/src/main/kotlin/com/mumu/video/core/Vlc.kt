@@ -51,11 +51,16 @@ class VlcPlayer(private val ctx: Context, private var volume: Int, private var h
     private var lastTimeMs = 0L
     private var lastLenMs = 0L
 
-    /** 视频真实宽高(信息区那行标签用)。系统元数据比问 VLC 稳。 */
-    var videoW = 0
+    /**
+     * 元数据探到的宽高要回填到界面,而探的那条线程不是主线程 —— 不加 volatile
+     * 渲染线程可能一直读到旧值。loadGen 防止后台探完把新片的尺寸盖掉。
+     */
+    @Volatile var videoW = 0
         private set
-    var videoH = 0
+    @Volatile var videoH = 0
         private set
+    @Volatile private var loadGen = 0
+    private val probeExec = java.util.concurrent.Executors.newSingleThreadExecutor()
 
     /**
      * 给 libass 的 fontconfig 安个家。
@@ -252,6 +257,7 @@ class VlcPlayer(private val ctx: Context, private var volume: Int, private var h
     fun reattach() {
         val h = layout ?: return
         val p = player ?: return
+        if (h.width <= 0 || h.height <= 0) return   // 同 bindHost:0×0 时挂了反而清表面
         try {
             if (p.vlcVout.areViewsAttached()) p.vlcVout.detachViews()
             p.attachViews(h, null, false, false)
@@ -279,7 +285,15 @@ class VlcPlayer(private val ctx: Context, private var volume: Int, private var h
             applyMediaOptions(m)
             media = m
             p.setMedia(m)
-            probeSize(path)
+            // ⚠ MediaMetadataRetriever 要完整打开一次文件(大 MKV / 慢卡实测几百 ms
+            //   到几秒),原来卡在 p.play() 之前 —— 起播白等它,还跟 VLC 抢同一个
+            //   文件的 I/O。它只喂信息区那行分辨率标签,没人依赖返回值,丢后台探。
+            val gen = ++loadGen
+            try {
+                probeExec.execute { if (loadGen == gen) probeSize(path) }
+            } catch (e: Exception) {
+                // 线程池已关(释放中):少个分辨率标签而己
+            }
             lastTimeMs = 0L
             lastLenMs = 0L
             loaded = true
@@ -444,6 +458,16 @@ class VlcPlayer(private val ctx: Context, private var volume: Int, private var h
         }
     }
 
+    /**
+     * VLC 报的原始位置(毫秒)。未进播放态时它是 -1,UI 拿它当"根本没起播"
+     * 的判据(比 position() 可靠:position() 为 0 可能是真停在 0 秒)。
+     */
+    fun rawTime(): Long = try {
+        player?.time ?: -1L
+    } catch (e: Exception) {
+        -1L
+    }
+
     fun duration(): Double {
         val p = player ?: return 0.0
         return try {
@@ -571,6 +595,12 @@ class VlcPlayer(private val ctx: Context, private var volume: Int, private var h
     }
 
     fun release() {
+        loadGen++
+        try {
+            probeExec.shutdownNow()
+        } catch (e: Exception) {
+            // ignore
+        }
         try {
             detach()
             stop()

@@ -70,7 +70,9 @@ fun PlayerSurface(app: AppState) {
         },
         update = { app.bindHost(it) },
         modifier = Modifier.size(wDp.dp, hDp.dp).offset(xDp.dp, yDp.dp)
-            .onSizeChanged { app.onVideoSizeChanged() },
+            // 把真实尺寸带过去:画面框从 0×0 变实的那一刻是唯一可靠的
+            // "现在可以挂表面了"时机(见 AppState.bindHost 的注释)
+            .onSizeChanged { app.onVideoSizeChanged(it.width, it.height) },
     )
 }
 
@@ -92,16 +94,14 @@ fun RootCanvas(app: AppState, frame: androidx.compose.runtime.MutableLongState) 
         if (app.physW != physW || app.physH != physH) {
             app.physW = physW
             app.physH = physH
-            app.boxRev++
         }
         val mode = app.str(app.settings["ui_scale"], "auto")
         val rot = app.rot90
         // 应用内旋转:逻辑屏幕 = 物理屏幕转置 → 宽高交换后再算虚拟像素
         val mm = Metrics.of(if (rot) physH else physW, if (rot) physW else physH,
                             mode, densityDpi.toInt())
-        // 度量变了(旋屏/比例变化/缩放设置):通知 PlayerSurface 重排画面框
-        if (mm.scale != app.m.scale || mm.vw != app.m.vw || mm.vh != app.m.vh ||
-            mm.portrait != app.m.portrait) app.boxRev++
+        // 度量变了(旋屏/比例变化/缩放设置):通知 PlayerSurface 重排画面框。
+        // 只改 app.m;boxRev 由 Root 里的 publishBox() 在动画阶段统一发布。
         skin.m = mm
         app.m = mm
         if (rot) {
@@ -126,6 +126,8 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawUi(app: AppStat
 }
 
 private fun paint(app: AppState, s: Skin) {
+    // 每帧重新收集"缺缩略图"的行(列表停稳后才批量排生成队列)
+    app.beginThumbCollect()
     // 启动页:整屏盖住,不画常规页面(也不动画面框)
     if (app.splash) {
         app.renderSplash(s)
@@ -200,6 +202,10 @@ private fun Modifier.gestures(app: AppState, skin: Skin,
             // 不再是整页翻。弹层/播放页的竖滑仍走 vertical()。
             val scrollPage = (app.page == PAGE_LIBRARY || app.page == PAGE_SETTINGS) &&
                 app.panel == null
+            // 小窗播放页落在播放列表上的竖直拖动 = 滚列表。以前没这一支,松手才会掉进
+            // vertical() 的亮度/音量(那是全屏手势),竖屏机队列铺满整宽 → 一拖就调亮度。
+            val dragQueue = app.page == PAGE_PLAYER && !app.fullscreen &&
+                !draggingProg && isQueueTag(hit0?.tag) && app.beginQueueDrag()
             val scrollStartPx = app.scrollPx
             if (draggingProg) applySeek(app, skin, sx)
             // 长按靠独立协程定时:手指按着不动时不会再有指针事件,不能靠事件驱动
@@ -223,6 +229,7 @@ private fun Modifier.gestures(app: AppState, skin: Skin,
                     cy = cur.y
                     if (abs(cx - sx) > 12 || abs(cy - sy) > 12) moved = true
                     if (draggingProg) applySeek(app, skin, cx)
+                    else if (dragQueue) app.dragQueue((cy - sy) / skin.m.scale)
                     else if (scrollPage) app.setScrollFromDrag(
                         scrollStartPx, (cy - sy) / skin.m.scale)
                     ch.consume()
@@ -239,6 +246,7 @@ private fun Modifier.gestures(app: AppState, skin: Skin,
                 abs(dx) < SLOP_PX && abs(dy) < SLOP_PX && dt < HOLD_MS -> "轻点"
                 // 按久了但该元素没有长按动作:什么都不做,不能当滑动(否则列表会跳一行)
                 abs(dx) < SLOP_PX && abs(dy) < SLOP_PX -> "按久无动作"
+                dragQueue -> "拖列表"
                 abs(dx) > abs(dy) -> "横滑"
                 else -> "竖滑"
             }
@@ -252,7 +260,8 @@ private fun Modifier.gestures(app: AppState, skin: Skin,
                 }
                 abs(dx) < SLOP_PX && abs(dy) < SLOP_PX -> Unit
                 abs(dx) > abs(dy) -> horizontal(app, dx)
-                else -> vertical(app, skin, dy, sx)
+                // 列表已在逐帧里滚过了,松手不能再被当成竖滑吃一遍
+                else -> if (dragQueue) Unit else vertical(app, skin, dy, sx)
             }
         }
     }
@@ -261,6 +270,10 @@ private fun Modifier.gestures(app: AppState, skin: Skin,
 /** 物理触点 → 逻辑画布像素。应用内旋转时做逆变换:逻辑 = (y, physW - x)。 */
 private fun toLogical(app: AppState, x: Float, y: Float): Offset =
     if (app.rot90) Offset(y, app.physW - x) else Offset(x, y)
+
+/** 落在播放列表面板上的热区:整块 "queue",行是 "q0"/"q1"…(与 renderQueuePanel 同步)。 */
+private fun isQueueTag(tag: String?): Boolean =
+    tag == "queue" || (tag != null && tag.length > 1 && tag[0] == 'q' && tag[1].isDigit())
 
 private fun applySeek(app: AppState, skin: Skin, px: Float) {
     val b = app.box
@@ -293,6 +306,8 @@ private fun vertical(app: AppState, skin: Skin, dy: Float, downX: Float) {
         }
         return
     }
+    // 小窗里落在"能滚的列表"上的竖拖已被 gestures() 按帧接管,走不到这。
+    // 列表装不满一屏时没什么可滚的,仍按亮度/音量处理,不拆掌机老习惯。
     if (app.page == PAGE_PLAYER && app.loaded) {
         if (downX > skin.m.px(skin.vw.toFloat()) / 2f) {
             app.changeVolume(if (dy < 0) 5 else -5)
@@ -301,5 +316,5 @@ private fun vertical(app: AppState, skin: Skin, dy: Float, downX: Float) {
         }
         return
     }
-    // 列表页的竖直滞动已在 gestures() 里逐帧处理(直接改 scrollPx),这里不再整页翻。
+    // 列表页 / 小窗播放页的竖直滚动已在 gestures() 里逐帧处理,这里不再整页翻。
 }

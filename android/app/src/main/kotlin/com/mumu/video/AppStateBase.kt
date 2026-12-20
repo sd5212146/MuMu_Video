@@ -93,7 +93,9 @@ class AppState(val ctx: Context) {
         if (!splashLogoTried) {
             splashLogoTried = true
             splashLogoBmp = try {
-                BitmapFactory.decodeResource(ctx.resources, R.mipmap.ic_launcher)
+                // 用 ic_brand 而不是 ic_launcher:后者在 API 26+ 会被
+                // mipmap-anydpi-v26 的自适应图标 XML 接管,decodeResource 返回 null
+                BitmapFactory.decodeResource(ctx.resources, R.mipmap.ic_brand)
             } catch (e: Exception) {
                 null
             }
@@ -131,6 +133,15 @@ class AppState(val ctx: Context) {
     var speedIdx = Cfg.SPEED_DEFAULT_IDX
     var focusArea = "video"
     var queueSel = 0
+    /**
+     * 小窗播放列表的手动滚动首行索引;-1 = 自动跟随当前集。
+     * 下面三项由 renderQueuePanel 每帧回写,手势层拿它们把手像素换算成行。
+     */
+    var queueTop = -1
+    var queueAutoTop = 0
+    var queueVisibleRows = 0
+    var queueItemCount = 0
+    private var queueDragTop0 = 0
     var fsFocus = -2                 // -2=无焦点 -1=进度条 0..n=按钮
     var ctrlUntil = 0.0
     /** 画面区几何(渲染时回写),MainActivity 拿它摆 SurfaceView。 */
@@ -138,10 +149,36 @@ class AppState(val ctx: Context) {
 
     /**
      * 画面框/虚拟度量的版本号。PlayerSurface 在组合阶段读它。
-     * 界面由绘制块驱动、Root 不每帧重组,所以 box 变化(小窗↔全屏、旋屏、
-     * 多比例切换)必须靠这个快照状态通知控件重排。
      */
     var boxRev by mutableStateOf(0)
+        private set
+
+    /**
+     * 把 box / 度量 / 旋转的变化发布成快照状态。**必须在 withFrameNanos 的回调里调
+     * (帧的动画阶段),绝不能在 Canvas 绘制块里写** —— draw 阶段写 snapshot state
+     * 不会让读它的其它控件重组,结果 PlayerSurface 永远停在首次组合时的 0×0:
+     * Canvas 已经在正确位置留了透明洞,而画面层仍是 0×0,洞透出来的是窗口底色
+     * (真机表现:有声音没图像,顶部一块砖红)。
+     */
+    private var pubX = -1f
+    private var pubY = -1f
+    private var pubW = -1f
+    private var pubH = -1f
+    private var pubFs = false
+    private var pubScale = -1f
+    private var pubRot = false
+    private var pubPW = -1
+    private var pubPH = -1
+
+    fun publishBox() {
+        if (box.x == pubX && box.y == pubY && box.w == pubW && box.h == pubH &&
+            box.fullscreen == pubFs && m.scale == pubScale && rot90 == pubRot &&
+            physW == pubPW && physH == pubPH) return
+        pubX = box.x; pubY = box.y; pubW = box.w; pubH = box.h
+        pubFs = box.fullscreen; pubScale = m.scale; pubRot = rot90
+        pubPW = physW; pubPH = physH
+        boxRev++
+    }
 
     /**
      * 应用内旋转(仅全屏用):不依赖系统旋转,整幅 UI 与视频内容一起顺时针转 90°。
@@ -188,17 +225,46 @@ class AppState(val ctx: Context) {
         try {
             // 应用内旋转:转 View。TextureView 模式生效(自转时切过去),SurfaceView 模式无影响
             host.rotation = if (rot90) 90f else 0f
+            // attach 必须无条件做:attachViews 的职责是**创建**那个画面 SurfaceView,
+            // 不挂它画面层就永远不存在(表现:有声音没图像)。
             player?.attach(host)
+            // ⚠ 但 refreshSurfaces 只能在尺寸真了之后调:libVLC 的
+            //   VideoHelper.updateVideoSurfaces() 在 getWidth()==0 时走的是
+            //   setVideoSurface(null, 0, 0) —— 不是"暂不挂",而是把已有表面反过来
+            //   清掉(日志 "Invalid surface size"),vout 建不起来 → 媒体停在
+            //   "已解析但没播"(time=-1),连音频也不输出。
+            if (host.width <= 0 || host.height <= 0) return
             player?.refreshSurfaces()
+            // 装载那一刻表面还是 0×0 → 当时那次 play() 白打了。现在表面真了,
+            // 立刻补一次把它拉起来(这种状态下本来就没播出去,不丢位置)。
+            if (startPending) {
+                startPending = false
+                Log.log("表面就绪(${host.width}x${host.height}),补起播")
+                player?.play()
+            }
         } catch (e: Exception) {
             Log.error("绑画面宿主失败", e)
         }
     }
 
-    /** Compose 改了画面框尺寸(小窗↔全屏)时调:刷字幕层/视频层的布局参数。 */
-    fun onVideoSizeChanged() {
-        player?.refreshSurfaces()
+    /** 画面层是否已经有真实尺寸(能不能挂表面)。 */
+    private fun surfaceReady(): Boolean =
+        vlcHost?.let { it.width > 0 && it.height > 0 } == true
+
+    /**
+     * Compose 改了画面框尺寸(小窗↔全屏、以及最重要的 0×0→实)时调。
+     * 走 bindHost 重新挂一次:它自己会区分"attach 无条件做"与"refresh 只在有尺寸时做"。
+     */
+    fun onVideoSizeChanged(w: Int = 0, h: Int = 0) {
+        if (w != lastHostPx || h != lastHostPx2) {
+            lastHostPx = w; lastHostPx2 = h
+            Log.log("画面层尺寸 ${w}x${h} (view ${vlcHost?.width}x${vlcHost?.height})")
+        }
+        vlcHost?.let { bindHost(it) }
     }
+
+    private var lastHostPx = -1
+    private var lastHostPx2 = -1
 
     /** 切后台回来:surface 销毁时 libvlc 已解绑画面,需要重挂。 */
     fun reattachVideo() {
@@ -237,6 +303,18 @@ class AppState(val ctx: Context) {
     private var batT = 0.0
     private var loadAt = 0.0
     private var lastToggle = 0.0
+    /** 起播看门狗计数(见 onFrame 里的注释)。 */
+    private var stuckKicks = 0
+    private var stuckAt = 0.0
+    private var loadStartAt = 0.0
+    /**
+     * 装载时刻。单独一个字段而不是复用 loadAt:loadAt 会被下面"起播后补探轨道"
+     * 每 1.5s 重置一次,复用会让看门狗的 t-loadAt>1.5 永远不成立(真机实负:
+     * 看门狗一次都没触发过)。
+     */
+    private var startAt = 0.0
+    /** 装载时画面层还是 0×0 → 等表面就绪后补一次 play()。 */
+    private var startPending = false
 
     /** 四元组:累计秒/消失时刻/本次时刻/目标位置。 */
     data class Quad(val acc: Float, val until: Double, val t0: Double, val target: Double)
@@ -265,12 +343,10 @@ class AppState(val ctx: Context) {
         }
         p.listener = { what -> onPlayerEvent(what) }
         player = p
-        // 宿主已存在就立即挂上(启动不自动播时,player 是后建的,不能等 update)
+        // 宿主已存在就立即挂上(启动不自动播时,player 是后建的,不能等 update)。
+        // 走 bindHost 而不是直接 attach:它带 0×0 保护。
         try {
-            vlcHost?.let {
-                p.attach(it)
-                p.refreshSurfaces()
-            }
+            vlcHost?.let { bindHost(it) }
         } catch (e: Exception) {
             Log.error("挂载画面失败", e)
         }
@@ -289,6 +365,8 @@ class AppState(val ctx: Context) {
                 "playing" -> {
                     playing = true
                     loaded = true
+                    startPending = false
+                    stuckKicks = 0
                     refreshTracks()
                 }
                 "paused" -> playing = false
@@ -333,6 +411,33 @@ class AppState(val ctx: Context) {
     // ---- 扫描 ----
     var dirty = true
 
+    /**
+     * 本帧画面上缺缩略图的路径(渲染时回写)。
+     *
+     * ⚠ 不在渲染处直接排生成任务:抽一帧要几百 ms,一屏十几行×每帧一次
+     *   = 滚动全程后台线程都在 MMR 上转,把 CPU 吃光,前台就掉帧。
+     *   改成"可见集合稳定 300ms 才按可见顺序排一次",滚动途中不生成。
+     */
+    val thumbWanted = ArrayList<String>()
+    private var thumbWantedSig = ""
+    private var thumbSettleAt = 0.0
+
+    /** 每帧绘制开头清一次,让渲染处往里塞。 */
+    fun beginThumbCollect() { thumbWanted.clear() }
+
+    private fun settleThumbs(t: Double) {
+        if (thumbWanted.isEmpty()) { thumbWantedSig = ""; return }
+        // 签名只取数量+首尾:可见窗口一变就够察觉,又不用每帧拼整串路径
+        val sig = "${thumbWanted.size}:${thumbWanted.firstOrNull()}:${thumbWanted.lastOrNull()}"
+        if (sig != thumbWantedSig) {
+            thumbWantedSig = sig
+            thumbSettleAt = t + 0.30
+            return
+        }
+        if (t < thumbSettleAt) return
+        library.queueThumbs(ArrayList(thumbWanted))
+    }
+
     /** 后台重扫。扫完把提示打出来,界面靠帧循环自然刷新。 */
     fun rescanAsync() {
         toast("开始扫描…")
@@ -350,7 +455,7 @@ class AppState(val ctx: Context) {
         //   母体 _restore_state 也是 _loaded=False/_playing=False;开机就出声很吓人。
         pendingVideo?.let { path ->
             pendingVideo = null
-            val v = library.videos.firstOrNull { it.path == path } ?: return@let
+            val v = library.findByPath(path) ?: return@let
             video = v
             if (queue.isEmpty()) {
                 queue.addAll(restoreQueue(path, v))
@@ -370,9 +475,7 @@ class AppState(val ctx: Context) {
     private fun restoreQueue(path: String, v: Video): List<Video> {
         // 优先用存档里的队列(可能跨目录),队内路径已不在库里的丢掉
         if (pendingQueue.isNotEmpty()) {
-            val idx = HashMap<String, Video>()
-            library.videos.forEach { idx[it.path] = it }
-            val items = pendingQueue.mapNotNull { idx[it] }
+            val items = pendingQueue.mapNotNull { library.findByPath(it) }
             if (items.any { it.path == path }) return items
         }
         val sib = library.videosOf(v.folder)
@@ -382,7 +485,12 @@ class AppState(val ctx: Context) {
     // ---- 状态恢复 ----
     private fun restoreState() {
         val o = Store.loadState() ?: return
-        page = o.optInt("page", PAGE_PLAYER)
+        // 启动一律落在中间的"播放"页 + 小窗模式 + 不自动播(等用户操作)。
+        // 不按 state.json 恢复上次页面:上次停在设置/视频库的话,启动就会跑那里去
+        // (用户确认过要的就是"启动后打开中间的播放页"这个行为)。
+        // 队列/断点/所在分组照旧恢复,所以进播放页就能看到上次那部片子。
+        page = PAGE_PLAYER
+        fullscreen = false
         level = o.optInt("level", LEVEL_ROOT)
         curGroup = o.optString("group", "__all__")
         pendingPos = o.optDouble("pos", 0.0)
@@ -391,7 +499,7 @@ class AppState(val ctx: Context) {
         }
         val path = o.optString("video", "")
         if (path.isNotEmpty()) pendingVideo = path
-        Log.log("恢复页面=$page 分组=$curGroup 待恢复=${pendingVideo?.takeLast(24)}")
+        Log.log("启动进播放页 分组=$curGroup 待恢复=${pendingVideo?.takeLast(24)}")
     }
 
     fun saveState() {
@@ -520,7 +628,10 @@ class AppState(val ctx: Context) {
         clampScroll(currentRows().size, currentStep(), currentCols())
     }
 
-    fun resetScroll() { scrollPx = 0f }
+    fun resetScroll() {
+        scrollPx = 0f
+        queueTop = -1
+    }
 
     /** 可视行区间 [first, last):供渲染处只画落在窗口内的行。 */
     fun scrollRange(n: Int, step: Float): Pair<Int, Int> {
@@ -668,6 +779,7 @@ class AppState(val ctx: Context) {
         fullscreen = fs
         focusArea = "video"
         queueSel = queueIdx
+        queueTop = -1
         page = PAGE_PLAYER          // 选片即跳播放页(母体 play_video 里就有这句)
         fsFocus = -2
         pos = resume
@@ -675,6 +787,12 @@ class AppState(val ctx: Context) {
         eofFired = false
         events.clear()
         loadAt = now()
+        startAt = now()
+        stuckKicks = 0
+        stuckAt = 0.0
+        loadStartAt = resume
+        startPending = ok && !surfaceReady()
+        if (startPending) Log.log("装载时画面层还没有真实尺寸,等表面就绪再补起播")
         seekOsd = null
         if (ok) {
             // 母体 _play_current 末尾的 _apply_settings_to_player:
@@ -685,7 +803,8 @@ class AppState(val ctx: Context) {
             //   新解码器输出的 surface 就没人推一把 → 有声无画面。全屏切集之所以
             //   正常,是因为从库页进来时 box 从旧位置变成全屏 → 重组走了
             //   bindHost→refreshSurfaces。这里显式补一次,小窗/全屏都覆盖。
-            player?.refreshSurfaces()
+            //   但只能在表面有尺寸时补 —— 0×0 时补等于把表面清掉(见 bindHost)。
+            if (surfaceReady()) player?.refreshSurfaces()
             saveState()
             Log.log("播放 ${v.name} 续播=${"%.1f".format(resume)}s")
         } else {
@@ -745,7 +864,11 @@ class AppState(val ctx: Context) {
             applySettingsToPlayer()
             resetEof()
             loadAt = now()
-            p.refreshSurfaces()
+            startAt = now()
+            stuckKicks = 0
+            stuckAt = 0.0
+            startPending = !surfaceReady()
+            if (surfaceReady()) p.refreshSurfaces()
         }
         return ok
     }
@@ -812,19 +935,30 @@ class AppState(val ctx: Context) {
     }
 
     /**
-     * 全屏里点画面:单击只唤出控件(不暂停),双击才暂停/继续。
+     * 全屏里点画面。三个动作要分清顺序:
+     *   · 0.35s 内两下(双击) → 暂停/继续。**必须最先判** —— 双击的第一下已经把
+     *     控件唤出来,若先判"控件显示中就收起",第二下会直接收起,永远轮不到双击。
+     *   · 控件已显示且正在播 → 收起(立即消失)。
+     *   · 其余单击 → 唤出控件。
      * 热区整屏先登记,上层按钮优先命中,所以落在按钮上的点不会走到这。
+     * 暂停时控件恒显(renderFullscreen: !playing || ctrlShown()),不给单点收起。
      */
     private var lastFsTap = 0.0
     fun fsTap() {
         val t = now()
-        if (t - lastFsTap < 0.35) {
-            lastFsTap = 0.0
+        val dbl = lastFsTap > 0.0 && t - lastFsTap < 0.35
+        if (dbl) {
+            lastFsTap = -1.0      // 吃掉双击,免得接着一跳又被当成双击
             togglePlay()
-        } else {
-            lastFsTap = t
-            showCtrl()
+            return
         }
+        if (playing && ctrlShown()) {
+            lastFsTap = -1.0
+            hideCtrl()
+            return
+        }
+        lastFsTap = t
+        showCtrl()
     }
 
     /**
@@ -1011,6 +1145,12 @@ class AppState(val ctx: Context) {
         ctrlUntil = now() + CTRL_HIDE_AFTER
     }
 
+    /** 立即收起全屏控件层(再点画面一次就走这)。fsFocus 一并复位,下次唤出从头开始。 */
+    fun hideCtrl() {
+        ctrlUntil = 0.0
+        fsFocus = -2
+    }
+
     fun ctrlShown(): Boolean = now() < ctrlUntil
 
     fun enterFullscreen() {
@@ -1073,6 +1213,30 @@ class AppState(val ctx: Context) {
                 loadAt = t
                 refreshTracks()
             }
+            /**
+             * 起播看门狗:bindHost 里的 0×0 判断只能防住大部分,但布局与 play() 之间
+             * 始终有竞态。libVLC 一旦因 vout 建不起来而停下,后面再推表面也不会
+             * 自己重开 —— 所以分两步兜底:先推一把表面 + play(),再不行就重载当前媒体。
+             * 判据用 rawTime()<0(VLC 报不出位置),不能拿 pos<=0 —— 那会把用户
+             * 正当停在 0 秒的情况也拉起。
+             */
+            if (!playing && pl.rawTime() < 0L && video != null &&
+                t - startAt > 1.5 && t - stuckAt > 1.5) {
+                stuckAt = t
+                if (stuckKicks == 0) {
+                    stuckKicks = 1
+                    Log.log("起播看门狗:重挂画面层 + play()")
+                    vlcHost?.let { bindHost(it) }   // 内部已带 0×0 判断,不要再裸调 refreshSurfaces
+                    startPending = false
+                    pl.play()
+                } else if (stuckKicks < 3) {
+                    stuckKicks++
+                    Log.log("起播看门狗:重载当前媒体(第 ${stuckKicks} 次)")
+                    reloadCurrentAt(loadStartAt, true)
+                }
+            } else if (playing || pl.rawTime() >= 0L) {
+                stuckKicks = 0
+            }
         }
         // 每 10 秒存一次"看到哪了"(state.json,小文件);断点库(library.json)
         // 只在暂停/换片/播完/退出时写 —— 母体就是这么分的,每 5 秒写一次
@@ -1085,6 +1249,7 @@ class AppState(val ctx: Context) {
             batT = t
             readBattery()
         }
+        settleThumbs(t)
         seekOsd?.let { if (t > it.until) seekOsd = null }
     }
 
@@ -1324,15 +1489,20 @@ class AppState(val ctx: Context) {
                 "UP", "DOWN" -> {
                     when (focusArea) {
                         "video" -> focusArea = "meta"
-                        "meta" -> { focusArea = "queue"; queueSel = queueIdx }
+                        "meta" -> focusQueue()
                         else -> {
                             queueSel = (queueSel + if (e == "UP") -1 else 1)
                                 .coerceIn(0, maxOf(0, queue.size - 1))
+                            queueTop = -1
                         }
                     }
                 }
-                "LEFT" -> if (focusArea == "queue") queueSel = maxOf(0, queueSel - 1) else focusPrev()
-                "RIGHT" -> if (focusArea == "queue") queueSel = minOf(maxOf(0, queue.size - 1), queueSel + 1) else focusNext()
+                "LEFT" -> if (focusArea == "queue") {
+                    queueSel = maxOf(0, queueSel - 1); queueTop = -1
+                } else focusPrev()
+                "RIGHT" -> if (focusArea == "queue") {
+                    queueSel = minOf(maxOf(0, queue.size - 1), queueSel + 1); queueTop = -1
+                } else focusNext()
                 "A" -> when (focusArea) {
                     "video" -> enterFullscreen()
                     "queue" -> { queueIdx = queueSel; playCurrent() }
@@ -1364,12 +1534,39 @@ class AppState(val ctx: Context) {
 
     private fun focusPrev() {
         focusArea = WIN_AREAS[((WIN_AREAS.indexOf(focusArea) - 1) + WIN_AREAS.size) % WIN_AREAS.size]
-        if (focusArea == "queue") queueSel = queueIdx
+        if (focusArea == "queue") { queueSel = queueIdx; queueTop = -1 }
     }
 
     private fun focusNext() {
         focusArea = WIN_AREAS[(WIN_AREAS.indexOf(focusArea) + 1) % WIN_AREAS.size]
-        if (focusArea == "queue") queueSel = queueIdx
+        if (focusArea == "queue") { queueSel = queueIdx; queueTop = -1 }
+    }
+
+    /** 点列表面板空白处:把光标焦点换到队列并对齐当前集。 */
+    fun focusQueue() {
+        focusArea = "queue"
+        queueSel = queueIdx
+        queueTop = -1
+        showCtrl()
+    }
+
+    /**
+     * 开始拖播放列表。条目没超出可视区就返回 false —— 不接管手势,
+     * 否则短队列上竖拖会被吃掉又滚不动(表现为"拖了没反应")。
+     */
+    fun beginQueueDrag(): Boolean {
+        if (queueItemCount <= queueVisibleRows) return false
+        if (queueTop < 0) queueTop = queueAutoTop
+        queueDragTop0 = queueTop
+        return true
+    }
+
+    /** 拖动中:dyVirtual 是手指竖直位移(虚拟像素,向下为正),按行吸附。 */
+    fun dragQueue(dyVirtual: Float) {
+        val maxTop = maxOf(0, queueItemCount - queueVisibleRows)
+        val rows = Math.round(dyVirtual / Metrics.QUEUE_ROW_H).toInt()
+        val t = (queueDragTop0 - rows).coerceIn(0, maxTop)
+        if (t != queueTop) queueTop = t
     }
 
     private fun activateFs() {
@@ -1440,6 +1637,7 @@ class AppState(val ctx: Context) {
         savePos()
         saveState()
         Store.saveSettings(settings)
+        Store.flush()      // 写盘改成异步了,退出前必须把队列里的同步落干净
         try {
             player?.release()
         } catch (e: Exception) {
@@ -1447,6 +1645,7 @@ class AppState(val ctx: Context) {
         }
         player = null
         Log.log("结束 stats=${Log.stats()}")
+        Log.flush()
     }
 
     companion object {
