@@ -10,6 +10,7 @@
 | 视频播放器(MIYOO) | `Dev/notes/video-miyoo.md` | 移植落地:探测事实、libmpv 卡点、既定移植路线 |
 | H700 这台机器 | `Dev/notes/device-h700.md` | SSH 接入、设备端路径、盒盖/待机机制、通用远程工具脚本、H700 背光控制 |
 | MIYOO 这台机器 | `Dev/notes/device-miyoo.md` | 设备信息、运行环境、与 H700 差异、盒盖/背光/keymon、adb 工具 |
+| 推代码到 GitHub | `Dev/tools/github-push.md` | 通用流程(不限本项目):体检、`.gitignore`/`.gitattributes`、noreply 身份、建空仓库、代理与 2FA、报错对照表 |
 
 ## 2. 程序 × 机型对照
 
@@ -20,6 +21,13 @@
 | 部署 | `Dev/tools/deploy_video.ps1` | `Dev/tools/deploy_video_miyoo.ps1` |
 | 自检 | `Dev/tools/check_video.sh` | `Dev/tools/check_video_miyoo.sh` |
 | 出包 | `Dev/tools/make_release_video.ps1` | `Dev/tools/make_release_video_miyoo.ps1` |
+
+## 2.5 线上仓库
+
+- GitHub:`https://github.com/sd5212146/MuMu_Video`(public,默认分支 `main`,GPL-2.0+)。
+- 远端 `origin` 已配好;推送**必须走代理**,仓库级已写 `http.proxy=127.0.0.1:10808`(v2rayN 开着才有效)。
+- 提交身份是仓库级 noreply 邮箱,未动全局 git 配置。
+- 细节与踩坑见 `Dev/tools/github-push.md`。
 
 ## 3. 小节编号沿用旧 NOTES(交叉引用查这张表)
 
