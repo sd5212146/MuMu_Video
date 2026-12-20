@@ -73,7 +73,10 @@ def find_device():
 def find_vol_device():
     """找带 KEY_VOLUMEUP(115)/VOLUMEDOWN(114) 的设备。MIYOO 的音量键
     不在游戏手柄 event5 上,而在 gpio-keys-polled / adc-keys。capabilities/key
-    是多段 64bit 十六进制位图(空格分隔,高位段在前)。"""
+    是多段 64bit 十六进制位图(空格分隔,高位段在前)。
+    ⚠ 必须返回 /dev/input/eventN(evdev 字符节点):glob 的是 /sys/class/input/
+    event*,直接返回它的话 _run_vol 会 os.open 到 sysfs 目录(读报 EISDIR)
+    死循环,播放时按音量键无提示、设置页数值也不同步(2026-12-20 实机定位)。"""
     for d in sorted(glob.glob("/sys/class/input/event*")):
         p = "%s/device/capabilities/key" % d
         try:
@@ -89,7 +92,7 @@ def find_vol_device():
                 bits = 0
                 break
         if (bits >> 114) & 1 or (bits >> 115) & 1:
-            return d
+            return "/dev/input/" + os.path.basename(d)
     return None
 
 

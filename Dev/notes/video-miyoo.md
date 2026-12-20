@@ -106,6 +106,32 @@ libx265 2.6MB、libdb-5.3 1.6MB。它们都是 DT_NEEDED,直接删会 dlopen 失
 
 ## 会话记录(倒序)
 
+### 2026-12-20 晚(修: 播放时按音量键无提示、设置页音量数值不同步)
+
+- **用户反馈**:MIYOO 播放时音量键能调但没有 H700 那样的提示(OSD),设置页音量数值
+  也不跟着变;H700 一切正常。
+- **定位**:`mu_video.log` 里从未出现 `VOL_UP/VOL_DOWN` → App 根本没收到音量键事件。
+  `find_vol_device()` glob 的是 `/sys/class/input/event*`,匹配后把 `d` 原样返回 =
+  **`/sys/class/input/event0`(sysfs 目录)**;`_run_vol` `os.open` 后 `os.read` 报
+  EISDIR → except → 0.05s 后重开,死循环。之前“find_vol_device()=event0”的验证
+  只比对了字符串含 event0,没拦住。H700 音量键和手柄在同一设备上走 `CODE_NAME`
+  映射,所以 H700 无此问题。
+- **实测本机 device**:event0=gpio-keys-polled(capabilities/key 位 50/51=114/115),
+  event3=adc-keys 不含音量键。
+- **修**(`ui/input.py`):`find_vol_device()` 返回 `"/dev/input/" + os.path.basename(d)`。
+- **验证**:设备注入合成 EV_KEY 115/114 到 `/dev/input/event0` → InputManager 队列
+  收到 `['VOL_UP','VOL_DOWN']`(`Dev/_scratch/probe/miyoo_vol_e2e.sh`);已部署 MIYOO;
+  `check_video_miyoo.sh` 新增断言(find_vol_device 须为可 open 的字符设备 + `_run_vol`
+  线程存活）→ **VERDICT: PASS**。修好后音量键走 `change_volume()` → 与 H700 一样
+  有 `_toast("音量 %d")` 且 `settings["volume"]` 同步。
+- **版本号**:用户要求这次 MIYOO 单独加 a → `miyoo/core/config.py` `VERSION =
+  "0.3.2a"`(H700 / 安卓仍 0.3.2)。已重新部署 MIYOO(设备 config.py 校验 0.3.2a)并
+  跑 `check_video_miyoo.sh` → **VERDICT: PASS**。
+- **打包发布**:`Updata.txt` 加 v0.3.2a 条目后重打 `Dev/release/MuMuVideo-MIYOO v0.3.2a.zip`
+  (20 条目 38.34MB,Readme 首行 / 包内 config.py 均为 v0.3.2a,sha256
+  `cb9c1c55…`);旧 v0.3.2 zip 由脚本自动删除。`gh_release.ps1` 改为 tag `v0.3.2a` /
+  只传 `MuMuVideo-MIYOO*.zip`(H700 / 安卓仍看 v0.3.2 release)。推送与 Release 结果见下一条。
+
 ### 2026-12-21 下午(打包发布 v0.3.1)
 
 - `MuMuVideo-MIYOO v0.3.1.zip`(20 条目 38.34MB) 重打并校验(Readme 首行 v0.3.1、全屏 Y/退出/恢复说明、

@@ -229,6 +229,26 @@ must(1.5 <= appmod.SEEK_GRACE <= 3.0,
      "SEEK_GRACE 不在可用区间: %s" % appmod.SEEK_GRACE)
 print("   机型常量 / 小窗几何 / 行距 / 充电与停滞修复 OK")
 
+# 音量键设备:find_vol_device 必须返 /dev/input/eventN(可 open 的 evdev 字符设备)。
+# 曾经返回 /sys/class/input/event0(sysfs 目录),_run_vol 读到 EISDIR 死循环 →
+# 播放时按音量键无提示、设置页数值不同步(2026-12-20 实机定位)。
+import os as _os, stat as _stat
+from ui import input as _inp
+_vp = _inp.find_vol_device()
+must(_vp is not None and _vp.startswith("/dev/input/event"),
+     "find_vol_device 应返 /dev/input/eventN, 实际 %r" % (_vp,))
+_fd = _os.open(_vp, _os.O_RDONLY | getattr(_os, "O_NONBLOCK", 0))
+try:
+    must(_stat.S_ISCHR(_os.fstat(_fd).st_mode),
+         "%s 不是 evdev 字符设备(可能是 sysfs 目录)" % _vp)
+finally:
+    _os.close(_fd)
+_im = _inp.InputManager(enabled=True)
+must(_im._vol_thread is not None and _im._vol_thread.is_alive(),
+     "音量键读取线程 _run_vol 没启动 (vol_path=%r)" % (_im.vol_path,))
+_im.stop()
+print("   音量键设备 OK (%s)" % _vp)
+
 # 启动落点 + B 键逐级退出(与 H700 同规则)
 must(a.page == appmod.PAGE_PLAYER, "启动应落在播放页")
 must(not a._fullscreen, "启动应停在小窗")
