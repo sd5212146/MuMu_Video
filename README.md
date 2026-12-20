@@ -1,10 +1,6 @@
 # MuMuVideo
 
 面向复古掌机 / 嵌入式 Linux 与 Android 的本地视频播放器，三端统一版本 **0.3.1**。
-<img width="714" height="626" alt="image" src="https://github.com/user-attachments/assets/1d1930aa-5907-421f-ac2a-e47590e005e4" />
-<img width="689" height="517" alt="image" src="https://github.com/user-attachments/assets/11c375f4-8b09-4982-b5d3-1e532bfd6c72" />
-
-
 
 同一个 UI 思路（视频库 → 小窗预览 → 全屏播放 → 设置）在三台设备上各写一份实现，
 针对各自的解码能力分别适配，而不是套一个跨平台框架。
@@ -111,4 +107,19 @@ Copyright © 2026 MuMu SD
 | PySDL2 | Public Domain |
 | Pillow | MIT (HP) |
 | Allwinner TPlayer 相关 | 厂商专有，仅调用设备上的系统库，本仓库不含其二进制 |
+
+## 展示：
+1.
+<img width="714" height="626" alt="image" src="https://github.com/user-attachments/assets/1d1930aa-5907-421f-ac2a-e47590e005e4" />
+2.
+<img width="689" height="517" alt="image" src="https://github.com/user-attachments/assets/11c375f4-8b09-4982-b5d3-1e532bfd6c72" />
+3.
+<img width="475" height="455" alt="image" src="https://github.com/user-attachments/assets/4fd7d109-3aef-4eea-b82a-80102e77bb4c" />
+4.
+<img width="518" height="523" alt="image" src="https://github.com/user-attachments/assets/122d49ad-7a8a-407c-8ffd-7133572f5465" />
+5.
+<img width="350" height="455" alt="image" src="https://github.com/user-attachments/assets/84ff2fb9-982a-4ab5-8637-84ab5f467f3a" />
+
+
+
 
