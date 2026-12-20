@@ -3,8 +3,7 @@
 面向复古掌机 / 嵌入式 Linux 与 Android 的本地视频播放器，三端统一版本 **0.3.1**。
 <img width="714" height="626" alt="image" src="https://github.com/user-attachments/assets/1d1930aa-5907-421f-ac2a-e47590e005e4" />
 <img width="689" height="517" alt="image" src="https://github.com/user-attachments/assets/11c375f4-8b09-4982-b5d3-1e532bfd6c72" />
-<img width="968" height="514" alt="image" src="https://github.com/user-attachments/assets/7c2a3f95-4a29-4691-b25d-48d1a2881ad2" />
-<img width="701" height="470" alt="image" src="https://github.com/user-attachments/assets/13b719d5-f6bc-4d7d-ba10-06fe28f68bc7" />
+
 
 
 同一个 UI 思路（视频库 → 小窗预览 → 全屏播放 → 设置）在三台设备上各写一份实现，
