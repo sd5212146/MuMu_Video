@@ -884,3 +884,86 @@ wmv/rmvb、`hwdec=no` 仍未验。
 - **v0.3.2 已发布**:commit `9172ef6` 已推 `origin/main`;GitHub Release
   <https://github.com/sd5212146/MuMu_Video/releases/tag/v0.3.2> 已建(id=489977971,
   非 draft),三个附件上传完且在线 SHA256 与本地一致(`gh_release.ps1` 已改成 v0.3.2)。
+
+### 2026-12-20 安卓五项按键/触摸修复
+
+- ① 连续按 B 不退:手柄 B 走 `dispatchKeyEvent → handleKey → exitRequest()`,第二次只置
+  `quitRequested=true`,而只有系统返回键的 `onBackKey()` 会 `finish()` → 提示了也退不掉。
+  修:`exitRequest()` 第二次直接 `exitCb?.invoke()`(finish),`dispatchKeyEvent` 里 down 后
+  再兜一道 `if (quitRequested) finish()`;顺手修设置首页(`setLevel==0`)按 B 被第一个 if
+  直接 return 的问题(改为:库子层/设置深层先退一层,视频库根层/设置根层都走两次确认)。
+- ② 小窗按左选不回播放框:`handlePlayer` 小窗分支里 `focusArea=="queue"` 时 ←→ 被拿去
+  移动队列光标,没有回头路。按母体 `_nav_focus_win` 重写为 `navFocusWin()`:
+  queue LEFT→video、UP 首项越界→video、↑↓ 列表内选片;meta ↑/←→video、右→queue;
+  video 右→queue、下→meta、↑/← 提示先进全屏。删掉 WIN_AREAS/focusPrev/focusNext。
+- ③ 手柄键位默认改 Switch:`Cfg.DEFAULTS["pad_layout"]=2`、`padSwap` 兜底默认 2;
+  老安装的 settings.json 里已存旧默认 0 —— `Store.loadSettings()` 做一次性迁移
+  (`pad_default_migrated` 标记,只迁一次,之后手动选回"自动"不再被改)。
+- ④ 双击画面暂停难点出:`fsTap()` 里控件显示中第一下就 hideCtrl+清时间戳,双击永远
+  凑不成;窗口 0.35s 也太短。改为双击窗口 `FS_DBL_WINDOW=0.55s`;控件显示中的单击
+  挂起(fsTapPending)等窗口过期再由 `settleFsTap()`(onFrame 里调)执行收起;
+  隐藏时长单击仍立即 showCtrl;双击成功清记录;进出全屏复位状态。
+- ⑤ L2/R2 单击有时也切集:两处
+  (a) `tapTwice` 双击成功后没清零 → 1s 内再按一下就成"又一次双击";按母体 `_ltrig`
+  改成 `trigDouble()`:成功后 `trigAt[key]=0.0`,第一下 toast "双击才切集,再按一次 %s 确认";
+  (b) `handleKey()` 把 `*_HOLD` 剥后缀当普通键分发(hold 参数压根没用) → 按住 L2 超 900ms
+  松手补送 `L2_HOLD` 被当成又一次 L2 按下。现在 `_HOLD` 直接吃掉(安卓端没有长按动作)。
+  另:Pad.onKey 对"已在 held 里又收到 repeatCount==0 的 DOWN"当 repeat(防驱动拆多次 DOWN),
+  新增 `Pad.reset()` 在 `onPause` 清按住表。
+- release 已构建并 `adb install -r` 到 ROTATE03475441 成功;五项待用户真机复验。
+
+### 2026-12-20 晚(RG Rotate 复验:按两下 A 才播放 / 版本 0.3.2a)
+
+- 用户报:选中视频按 A 无法播放(手点可以)→ 追踪成「需按两下 A 才播放」;还报 L1/R1 无法切页。
+- 真机日志还原:小窗→A 进 `enterFullscreen()`(上次影片恢复、loaded=false → 全屏停在“未在播放”
+  空页),第二下 A 在空全屏里 `togglePlay()` 才起播(`播放 … 续播=21.6s`)。而空全屏里
+  L1/R1 本来就只提示“全屏中 · 按 B 出小窗” → 用户以为“LR 切不了页”。日志里 L1/R1 连续
+  7 次切页(`设置→播放→视频库→播放→设置→…`)全成功,按键本体没问题。
+- 修:`AppStateBase.handlePlayer` 小窗焦点在 video 按 A / START 改走 `winVideoAction()`:
+  `!loaded && video!=null` 先起播(队列空则 playVideo(video),否则 togglePlay,与点缩略图一致);
+  已起播再按才 enterFullscreen()。
+- 按键实测证实 RG Rotate 是任天堂位序上报(物理 A 发 KEYCODE_BUTTON_B),所以 pad_layout
+  默认 Switch(swap) 是对的,不能回退。
+- 版本号安卓改 0.3.2a:`Cfg.VERSION`、build.gradle.kts versionName/versionCode 33、
+  `Dev/tools/README.md` 与 `readme-android.txt`;产物 `Dev/release/MuMuVideo-Android v0.3.2a-release.apk`。
+- 真机验:注入物理 A(KEYCODE_BUTTON_B→swap→A)一次 → heartbeat `page=1 mode=win play=true`,
+  不再进空全屏。release 已 `adb install -r` 到 ROTATE03475441 并 force-stop 停在待重启状态。
+
+### 2026-12-20 晚二(全屏播放中 Y = 唤出/收起控件层)
+
+- 用户要求:全屏播放时按 Y 显示 UI,再按关闭,不按过一会自动关闭。
+- `AppStateBase.handlePlayer` 全屏播放分支拆开 `A`/`Y`:`A` 仍是暂停/继续,`Y` 改走新增
+  `toggleFsCtrl()`(ctrlShown → hideCtrl,否则 showCtrl;不暂停)。自动收起靠原有
+  `CTRL_HIDE_AFTER=3.5s` 的 ctrlUntil,不用另加定时。暂停态 Y 仍同 A(执行/继续)。
+- 提示条/说明页同步:全屏游戏手柄提示加 `Y 控件`,GuidePage 加 `全屏 Y → 显示 / 收起控件, 不暂停`,
+  ANDROID_EN 补“控件 / 全屏 Y / 显示 / 收起控件, 不暂停”词条。
+- 真机验:注入 A(起播) → A(全屏) → Y 日志 `全屏控件收起(Y)` → Y 日志 `全屏控件唤出(Y)`,
+  heartbeat 全程 `mode=fs play=true`(不暂停)。已重编装 ROTATE03475441 并 force-stop。
+
+### 2026-12-20 晚三(设置页二级/选项页 L1/R1 也切页)
+
+- 用户报:设置页二级菜单按 L1/R1 不切页。母体 `_handle_set_rows`/`_handle_set_options`
+  里 L1/R1 都 `_switch_page`,安卓移植时只在 setLevel==0 接了。补上 level 1/2 的
+  `L1/R1 -> switchPage(±1)`(切页后 setLevel 保留,回来还在原子页)。
+- 顺带修 setLevel==0 手柄提示条的假文案:`←→ 翻页` 改 `L1/R1 切页`(安卓 level0
+  LEFT/RIGHT 本来就没实现页翻)。
+- 真机验(注入):R1 进设置→A 进分组(level1)→L1 `切页→播放` →R1 `切页→设置`
+  →A 进选项(level2)→L1 `切页→播放`,全部成功。已重编装并 force-stop。
+
+### 2026-12-20 晚四(手柄布局与系统「XBOX/NS 风格手柄」开关联动)
+
+- 用户报:掌机系统切到 SWITCH + 软件手柄键位也切 Switch,实际却按 Xbox 工作(双重交换)。
+- 逆向固件(拉了 SystemUI.apk + dexdump):安伯尼克 SystemUI `com.ylm.main.module.input.InputMainActivity`
+  把系统风格写 `Settings.System.joystick_mode`(0=NS/Switch, 1=XBOX)并经 `sendCMD` 写
+  `/sys/bus/platform/devices/singleadc-joypad/remapkey_xbox_switch`(0=NS,1=XBOX,
+  另 `remapkey_xbox_switch_bt_tr`/`remapkey_tr_mode` 是扳机类型);内置手柄是
+  `singleadc-joypad`(name=retrogame_joypad, vendor=0x484b)。NS 模式下内核已把
+  A/B、X/Y 按印字换好(物理 A→BUTTON_A),软件再 swapFace 就反成 Xbox 了。
+- 修(Settings.kt + Pad.kt):`Pad.isBuiltinPad(dev)`(vendor 0x484b / 名字含 retrogame_joypad);
+  `AppState.sysPadLayout()` 读 `Settings.System.getInt("joystick_mode",-1)`(普通 app 可读);
+  `padSwap` 对内置手柄改为「系统风格已知时:只有系统风格≠本设置才补偿交换」:
+  设置=Switch ↔ sys==1 才换;设置=Xbox ↔ sys==0 才换;设置=自动 ↔ sys==1(无系统设置时回退 isNintendoDevice)。
+  外接蓝牙/USB 手柄不跑内核 remap,不走系统风格。设置项描述/ANDROID_EN 同步;padSwap 变化时打一条
+  `手柄布局 dev=… 系统风格=… 设置=… 交换=…` 日志便于核对。
+- 真机验:app 内读到 `joystick_mode=0`(日志 系统风格=0);系统 NS + 软件 Switch → 内置手柄不再交换。
+  已重编装 ROTATE03475441 并 force-stop。

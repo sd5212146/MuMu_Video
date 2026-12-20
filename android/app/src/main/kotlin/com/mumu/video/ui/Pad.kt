@@ -71,6 +71,9 @@ object Pad {
         when (ev.action) {
             KeyEvent.ACTION_DOWN -> {
                 if (ev.repeatCount == 0) {
+                    // 已在按住集合里又收到 repeatCount==0 的 DOWN:有些手柄/驱动会把一次
+                    // 按压拆成多个 DOWN。当重复处理,否则一次 L2 单击会被算成两次按下。
+                    if (name in held) return KeyEv(name, "repeat")
                     downAt[name] = System.currentTimeMillis()
                     held.add(name)
                     return KeyEv(name, "down")
@@ -85,6 +88,13 @@ object Pad {
             }
         }
         return null
+    }
+
+    /** 清掉按住状态(切后台时 ACTION_UP 可能收不到,不清会一直占着)。 */
+    fun reset() {
+        downAt.clear()
+        held.clear()
+        stickDir = null
     }
 
     /** 摇杆 → 方向:安卓的摇杆只有 MotionEvent,得自己造重复。 */
@@ -122,6 +132,22 @@ object Pad {
         return null
     }
 
+    /**
+     * 固件内置手柄(singleadc-joypad):它的上报键码会被系统「XBOX/NS 风格手柄」开关
+     * (Settings.System.joystick_mode → 内核 remapkey_xbox_switch)换过一次,
+     * 软件层做 A/B 交换时必须把它算进去。外接蓝牙/USB 手柄不此列。
+     */
+    fun isBuiltinPad(dev: InputDevice?): Boolean {
+        dev ?: return false
+        return try {
+            if (dev.vendorId == 0x484B) return true
+            val n = (dev.name ?: "").lowercase()
+            "retrogame_joypad" in n || "singleadc" in n
+        } catch (e: Exception) {
+            false
+        }
+    }
+    
     /** 有没有接手柄(用来决定顶部提示显示按键还是手势)。 */
     fun hasGamepad(): Boolean = try {
         InputDevice.getDeviceIds().any { id ->

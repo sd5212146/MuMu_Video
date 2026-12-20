@@ -39,6 +39,9 @@ private val ANDROID_EN: Map<String, String> = mapOf(
     "点画面全屏" to "Tap video for fullscreen",
     "点列表换集" to "Tap list to switch",
     "点红心收藏" to "Tap heart to favorite",
+    "控件" to "Controls",
+    "全屏 Y" to "Fullscreen Y",
+    "显示 / 收起控件, 不暂停" to "Show / hide controls, no pause",
     "点按钮操作 · 拖进度条跳集 · 点画面继续" to "Tap buttons · Drag progress · Tap video to resume",
     // 临时提示
     "下一部片子生效" to "Takes effect on next video",
@@ -63,6 +66,8 @@ private val ANDROID_EN: Map<String, String> = mapOf(
     "手柄键位" to "Gamepad Layout",
     "Switch/NS 手柄自动交换 A/B、X/Y,也可手动指定" to
         "Swap A/B and X/Y for Switch/NS gamepads; or pick manually",
+    "Switch/NS 手柄交换 A/B、X/Y" to
+        "Swap A/B and X/Y for Switch/NS gamepads",
     // 退出程序
     "退出程序？" to "Quit the app?",
     "退出 MuMuVideo,回到桌面" to "Quit MuMuVideo and return to home",

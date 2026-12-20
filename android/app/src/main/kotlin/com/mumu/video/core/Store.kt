@@ -85,7 +85,19 @@ object Store {
             // 只认已知键 + last_pos 这类运行态键,避免旧版本残留字段把界面搞乱
             out[k] = unwrap(o.get(k))
         }
+        // 一次性迁移:手柄键位默认值由"自动"改成 Switch。老配置文件里存着旧默认 0 的
+        // 升到 2;迁移过一次就记标记,之后用户手动选回"自动"不再被改。
+        if (o.optInt("pad_default_migrated", 0) == 0) {
+            if (intOf(out["pad_layout"]) == 0) out["pad_layout"] = 2
+            out["pad_default_migrated"] = 1
+        }
         return out
+    }
+
+    private fun intOf(v: Any?): Int = when (v) {
+        is Number -> v.toInt()
+        is String -> v.toIntOrNull() ?: -1
+        else -> -1
     }
 
     // 调用方传的是活跃 map(settings 还会继续改),快照必须同步做

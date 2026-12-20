@@ -161,7 +161,7 @@ fun Skin.hintBar(app: AppState) {
         app.page == 1 && app.fullscreen && !app.playing -> listOf(
             "←→" to "选择", "↑" to "进度条", "A" to "执行", "B" to "回小窗")
         app.page == 1 && app.fullscreen -> if (gp) listOf(
-            "A" to "暂停", "←→" to "±10s", "↑↓" to "亮度",
+            "A" to "暂停", "Y" to "控件", "←→" to "±10s", "↑↓" to "亮度",
             "L2/R2" to if (app.bool(app.settings["trig_double"], true)) "双击切集" else "切集",
             "B" to "出小窗")
         else listOf("点按" to "控件", "左右滑" to "快进退", "竖滑" to "亮度/音量")
@@ -177,7 +177,7 @@ fun Skin.hintBar(app: AppState) {
         else listOf("点按" to "播放", "左右滑" to "翻页", "长按" to "收藏", "返回键" to "回上层")
         // 设置页三层各有一套提示(母体 _hint_bar 同规则)
         app.setLevel == 0 -> if (gp) listOf(
-            "↑↓" to "选分组", "A" to "进入", "←→" to "翻页", "B" to "退出设置")
+            "↑↓" to "选分组", "A" to "进入", "L1/R1" to "切页", "B" to "退出设置")
         else listOf("点按" to "进入", "左右滑" to "翻页", "返回键" to "退出设置")
         app.setLevel == 1 -> if (gp) listOf(
             "↑↓" to "选项", "A" to "修改", "←→" to "翻页", "B" to "回分组")

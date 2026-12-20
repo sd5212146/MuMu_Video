@@ -33,6 +33,7 @@ fun guideSections(): List<Pair<String, List<Pair<String, String>>>> = listOf(
         "L1/R1" to "三个页面之间切换"),
     "播放与暂停" to listOf(
         "A / 点画面" to "播放 · 暂停",
+        "全屏 Y" to "显示 / 收起控件, 不暂停",
         "全屏暂停后" to "弹出控件层,可点按钮",
         "自动下一集" to "同目录按文件名顺序续播"),
     "字幕与音轨" to listOf(

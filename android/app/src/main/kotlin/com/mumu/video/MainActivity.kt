@@ -336,7 +336,12 @@ class MainActivity : ComponentActivity() {
             // NS(Switch) 布局手柄系统按物理位上报, 脸键与 Xbox 相反 → 按标签换回来
             val k = app.padKeyName(name.name, ev.device)
             when (name.phase) {
-                "down" -> app.handleKey(k)
+                "down" -> {
+                    app.handleKey(k)
+                    // 连按两次 B 确认退出:exitRequest 第二次会置 quitRequested,
+                    // 必须真的 finish,否则只有系统返回键那条路会退出
+                    if (app.quitRequested) finish()
+                }
                 "repeat" -> if (k in Pad.DIRS) app.dirRepeat(k)
                 "up" -> if (k in Pad.DIRS) app.dirUp()
                 "hold" -> app.handleKey(k + "_HOLD")
@@ -405,6 +410,7 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         stopOrientWatch()
+        Pad.reset()
         app.saveState()
         app.savePos()
         // 写盘改成异步了,切后台要同步落干净 —— 安卓随时可能直接杀进程

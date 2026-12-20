@@ -70,7 +70,7 @@ fun AppState.settingGroups(): List<Map<String, Any?>> = listOf(
                   "desc" to "隐去全屏播放时底部的细进度条"),
             mapOf("key" to "pad_layout", "label" to "手柄键位", "kind" to "cycle",
                   "opts" to Cfg.PAD_LAYOUTS,
-                  "desc" to "Switch/NS 手柄自动交换 A/B、X/Y,也可手动指定"),
+                  "desc" to "Switch/NS 手柄交换 A/B、X/Y"),
             mapOf("key" to "__reset_settings", "label" to "恢复初始设置", "kind" to "action",
                   "desc" to "全部设置恢复默认值,不影响视频和收藏"),
         )
@@ -305,15 +305,43 @@ fun AppState.resetSettings() {
 }
 
 /**
- * 手柄脸键是否按 Switch(NS) 布局交换 A↔B / X↔Y。
- * 设置 pad_layout: 0 自动(按设备识别) / 1 Xbox / 2 Switch。
+ * 系统层的「XBOX/NS 风格手柄」开关(安伯尼克固件 SystemUI 写的 Settings.System.joystick_mode):
+ * 0 = NS(Switch) 风格, 1 = XBOX 风格。它会通过内核节点 remapkey_xbox_switch 把内置手柄
+ * 上报的键码先按所选风格换好(物理印字 A 就是 BUTTON_A)。没这项设置的设备返回 -1。
  */
-fun AppState.padSwap(dev: android.view.InputDevice?): Boolean =
-    when (int(settings["pad_layout"], 0)) {
-        2 -> true
-        1 -> false
-        else -> Pad.isNintendoDevice(dev)
+fun AppState.sysPadLayout(): Int = try {
+    android.provider.Settings.System.getInt(ctx.contentResolver, "joystick_mode", -1)
+} catch (e: Exception) {
+    -1
+}
+
+/**
+ * 手柄脸键是否交换 A↔B / X↔Y(让“印着 A 的键 = 确认”)。
+ * 设置 pad_layout: 0 自动(按设备识别) / 1 Xbox / 2 Switch;默认 Switch。
+ * ⚠ 必须与系统风格联动:固件内置手柄(singleadc-joypad)的键码已经被系统的
+ *   「XBOX/NS 风格手柄」开关接过一次;系统风格 = 手柄印字风格时“印 A 就是 A”,
+ *   软件再换一次反而成 Xbox 了(用户实测:系统 Switch + 软件 Switch → Xbox)。
+ *   所以对内置手柄:只有「系统风格 ≠ 本设置」才需要软件补偿交换。
+ *   外接蓝牙/USB 手柄不跑内核 remapkey,仍按本设置原语义。
+ */
+fun AppState.padSwap(dev: android.view.InputDevice?): Boolean {
+    val sysRaw = sysPadLayout()
+    val sys = if (Pad.isBuiltinPad(dev)) sysRaw else -1
+    val swap = when (int(settings["pad_layout"], 2)) {
+        2 -> if (sys >= 0) sys == 1 else true
+        1 -> if (sys >= 0) sys == 0 else false
+        else -> if (sys >= 0) sys == 1 else Pad.isNintendoDevice(dev)
     }
+    // 设备/系统风格/设置变化时留一条现场,方便 logcat 核对按键布局
+    val sig = "${dev?.name}|${dev?.vendorId}|$sysRaw|${settings["pad_layout"]}|$swap"
+    if (sig != padLogSig) {
+        padLogSig = sig
+        Log.log("手柄布局 dev=${dev?.name}(v=${dev?.vendorId}) 系统风格=$sysRaw 设置=${settings["pad_layout"]} 交换=$swap")
+    }
+    return swap
+}
+
+private var padLogSig = ""
 
 /** 把 Pad 归一化的键名按手柄布局换算(NS 交换脸键; 其它原样)。 */
 fun AppState.padKeyName(name: String, dev: android.view.InputDevice?): String =

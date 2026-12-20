@@ -11,9 +11,9 @@ $root      = 'e:\Program\MuMuVideo-Open'          # local repo root
 $owner     = 'sd5212146'                          # GitHub account
 $repo      = 'MuMu_Video'                         # repository name
 $tag       = 'v0.3.2a'                            # release tag
-$title     = 'MuMuVideo v0.3.2a (MIYOO)'
+$title     = 'MuMuVideo v0.3.2a (MIYOO + Android)'
 $bodyFile  = 'Dev\_scratch\release_body.md'       # release notes, UTF-8, relative to $root
-$assetGlob = 'Dev\release\MuMuVideo-MIYOO*.zip'   # attachments to upload, relative to $root
+$assetGlob = 'Dev\release\MuMuVideo-* v0.3.2a.zip'   # attachments to upload, relative to $root
 $proxy     = 'http://127.0.0.1:10808'             # set to '' if no proxy is needed
 # ======================================================
 
@@ -44,8 +44,10 @@ $bytes = [Text.Encoding]::UTF8.GetBytes($json)
 
 # ---- reuse existing release for this tag, otherwise create ----
 $rel = $null
+$reused = $false
 try {
     $rel = Invoke-RestMethod -Method Get -Uri "$api/releases/tags/$tag" -Headers $H -TimeoutSec 60 @P
+    $reused = $true
     Write-Output ("reuse existing release id=" + $rel.id)
 } catch {
     Write-Output 'no existing release for this tag, creating one'
@@ -63,9 +65,38 @@ if (-not $rel) {
 }
 Write-Output ("html_url = " + $rel.html_url)
 
+# ---- keep title/body in sync when reusing an existing release ----
+if ($reused) {
+    try {
+        $patch = @{ name = $title; body = $bodyText } | ConvertTo-Json -Depth 5
+        $pbytes = [Text.Encoding]::UTF8.GetBytes($patch)
+        $rel = Invoke-RestMethod -Method Patch -Uri "$api/releases/$($rel.id)" -Headers $H `
+            -ContentType 'application/json; charset=utf-8' -Body $pbytes -TimeoutSec 120 @P
+        Write-Output 'release title/body synced'
+    } catch {
+        Write-Output ("WARN: sync title/body failed: " + $_.Exception.Message)
+    }
+}
+
 # ---- upload assets ----
 Set-Location $root
+$existing = @{}
+if ($rel.assets) { foreach ($a in $rel.assets) { $existing[$a.name] = $a } }
 foreach ($f in Get-ChildItem $assetGlob) {
+    $ea = $existing[$f.Name]
+    if ($ea) {
+        if ($ea.size -eq $f.Length) {
+            Write-Output ("skip (already uploaded, same size): " + $f.Name)
+            continue
+        }
+        Write-Output ("replace existing asset " + $f.Name + " ...")
+        try {
+            Invoke-RestMethod -Method Delete -Uri "$api/releases/assets/$($ea.id)" -Headers $H -TimeoutSec 120 @P | Out-Null
+        } catch {
+            Write-Output ("  delete old failed: " + $_.Exception.Message)
+            continue
+        }
+    }
     $up = ($rel.upload_url -replace '\{\?name,label\}', '') + '?name=' + [Uri]::EscapeDataString($f.Name)
     Write-Output ("uploading " + $f.Name + " (" + [Math]::Round($f.Length / 1MB, 2) + " MB) ...")
     try {

@@ -40,9 +40,6 @@ val FS_ICONS = mapOf("prev" to "prev", "play" to "play", "next" to "next",
                      "rotate" to "rotate", "window" to "fullscreen")
 val FS_LABELS = listOf("上一集", "播放/暂停", "下一集", "字幕", "音轨", "收藏", "切换方向", "回小窗")
 
-/** 小窗里方向键/触摸能选中的元素。 */
-val WIN_AREAS = listOf("video", "queue", "meta")
-
 const val SEEK_STEP = 10f
 const val VOL_STEP = 5
 const val BRIGHT_STEP = 10f
@@ -53,6 +50,8 @@ const val FF_INTERVAL_MIN = 0.12f
 const val FF_INTERVAL0 = 0.35f
 const val TOGGLE_DEBOUNCE = 0.35f
 const val TRIG_DBL_WINDOW = 1.0f
+/** 全屏画面双击判定窗口(秒)。0.35s 对触摸太短,抬手稍慢就凑不成双击。 */
+const val FS_DBL_WINDOW = 0.55f
 const val CTRL_HIDE_AFTER = 3.5f
 
 /** 启动页停留时长(秒,任意键/触摸可跳过)。 */
@@ -935,30 +934,44 @@ class AppState(val ctx: Context) {
     }
 
     /**
-     * 全屏里点画面。三个动作要分清顺序:
-     *   · 0.35s 内两下(双击) → 暂停/继续。**必须最先判** —— 双击的第一下已经把
-     *     控件唤出来,若先判"控件显示中就收起",第二下会直接收起,永远轮不到双击。
-     *   · 控件已显示且正在播 → 收起(立即消失)。
-     *   · 其余单击 → 唤出控件。
+     * 全屏里点画面(热区 "fs-tap" 的单击回调)。
+     *   · 双击窗口内两下 → 暂停/继续(最先判;成功后清记录,连点三下不会再触发)
+     *   · 播放中控件已显示时的单击 → 收起(挂起到窗口过期再执行,见 settleFsTap)
+     *   · 其余单击 → 立即唤出控件
+     * ⚠ 以前控件显示中的第一下就 hideCtrl + 清记录,双击永远凑不成;而且窗口
+     *   只有 0.35s,触摸抬手稍慢就判不成双击 → 暂停极难点出。
      * 热区整屏先登记,上层按钮优先命中,所以落在按钮上的点不会走到这。
      * 暂停时控件恒显(renderFullscreen: !playing || ctrlShown()),不给单点收起。
      */
     private var lastFsTap = 0.0
+    private var fsTapPending = false
+
     fun fsTap() {
         val t = now()
-        val dbl = lastFsTap > 0.0 && t - lastFsTap < 0.35
-        if (dbl) {
-            lastFsTap = -1.0      // 吃掉双击,免得接着一跳又被当成双击
+        if (lastFsTap > 0.0 && t - lastFsTap < FS_DBL_WINDOW) {
+            lastFsTap = 0.0
+            fsTapPending = false
             togglePlay()
             return
         }
+        lastFsTap = t
         if (playing && ctrlShown()) {
-            lastFsTap = -1.0
-            hideCtrl()
+            // 可能是"单击收起控件",也可能是双击的第一下:先挂起,等窗口过期再收
+            fsTapPending = true
             return
         }
-        lastFsTap = t
+        fsTapPending = false
         showCtrl()
+    }
+
+    /** 双击窗口过期仍没有第二下:把挂起的单击兑现成"收起控件"。 */
+    private fun settleFsTap(t: Double) {
+        if (!fsTapPending) return
+        if (page != PAGE_PLAYER || !fullscreen) { fsTapPending = false; return }
+        if (t - lastFsTap < FS_DBL_WINDOW) return
+        fsTapPending = false
+        lastFsTap = 0.0
+        if (playing && ctrlShown()) hideCtrl()
     }
 
     /**
@@ -1153,13 +1166,31 @@ class AppState(val ctx: Context) {
 
     fun ctrlShown(): Boolean = now() < ctrlUntil
 
+    /**
+     * 全屏播放中按 Y:唤出 / 收起控件层(不暂停,母体同规则)。
+     * 唤出后不操作,到 CTRL_HIDE_AFTER 后 ctrlShown() 自然变假 → 自动收起。
+     */
+    fun toggleFsCtrl() {
+        if (ctrlShown()) {
+            hideCtrl()
+            Log.log("全屏控件收起(Y)")
+        } else {
+            showCtrl()
+            Log.log("全屏控件唤出(Y)")
+        }
+    }
+
     fun enterFullscreen() {
         fullscreen = true
         fsFocus = -2
+        lastFsTap = 0.0
+        fsTapPending = false
         showCtrl()
     }
 
     fun toggleFullscreen() {
+        lastFsTap = 0.0
+        fsTapPending = false
         if (fullscreen) {
             fullscreen = false
             fsFocus = -2
@@ -1250,6 +1281,7 @@ class AppState(val ctx: Context) {
             readBattery()
         }
         settleThumbs(t)
+        settleFsTap(t)
         seekOsd?.let { if (t > it.until) seekOsd = null }
     }
 
@@ -1319,15 +1351,20 @@ class AppState(val ctx: Context) {
         }
     }
 
+    /**
+     * 连按两次 B 退出(视频库首页 / 设置首页同规则)。
+     * ⚠ 第二次确认必须真的走 exitCb(finish):以前只置 quitRequested,而只有
+     *   系统返回键那条路径会查它,手柄 B 键这条路没人消费 → 提示了也退不掉。
+     * ⚠ 设置首页(setLevel==0)以前落进第一个 if 直接 return,按 B 毫无反应。
+     */
     fun exitRequest() {
-        if (page != PAGE_LIBRARY || level != LEVEL_ROOT) {
-            if (page == PAGE_LIBRARY) backToRoot()
-            else if (page == PAGE_SETTINGS && setLevel > 0) setLevel--
-            return
-        }
+        if (page == PAGE_LIBRARY && level != LEVEL_ROOT) { backToRoot(); return }
+        if (page == PAGE_SETTINGS && setLevel > 0) { setLevel--; resetScroll(); return }
+        if (page == PAGE_PLAYER) return
         val t = now()
-        if (t - exitAt < 2.0) {
+        if (exitAt > 0.0 && t - exitAt < 2.0) {
             quitRequested = true
+            exitCb?.invoke()
             return
         }
         exitAt = t
@@ -1343,6 +1380,9 @@ class AppState(val ctx: Context) {
         Log.key(e)
         val base = e.removeSuffix("_HOLD")
         val hold = e.endsWith("_HOLD")
+        // 安卓端没有任何长按动作;长按松手补送的 *_HOLD 若剥掉后缀照常分发,
+        // 会在松手时多触发一次(例:按住 L2 松开会凑成"双击"切集)。这里直接吃掉。
+        if (hold) return true
         if (panel != null) { handlePanel(base, e); return true }
         when (page) {
             PAGE_LIBRARY -> handleLibrary(base)
@@ -1423,6 +1463,9 @@ class AppState(val ctx: Context) {
                     "B" -> { setLevel = 0; resetScroll() }
                     "LEFT" -> turnPage(-1)
                     "RIGHT" -> turnPage(1)
+                    // 母体 _handle_set_rows 同规则:二级菜单里 L1/R1 也能切页
+                    "L1" -> switchPage(-1)
+                    "R1" -> switchPage(1)
                 }
             }
             else -> {
@@ -1433,6 +1476,9 @@ class AppState(val ctx: Context) {
                     "DOWN" -> moveSel(1, opts.size)
                     "A", "START" -> r?.let { optPick(it, optSel) }
                     "B" -> { setLevel = 1; resetScroll() }
+                    // 母体 _handle_set_options 同规则:选项页里 L1/R1 也能切页
+                    "L1" -> switchPage(-1)
+                    "R1" -> switchPage(1)
                 }
             }
         }
@@ -1468,7 +1514,9 @@ class AppState(val ctx: Context) {
                 }
             } else {
                 when (e) {
-                    "A", "Y" -> togglePlay()
+                    "A" -> togglePlay()
+                    // 播放中按 Y = 唤出/收起控件层,不暂停(母体同规则)
+                    "Y" -> toggleFsCtrl()
                     "LEFT" -> { seekRel(-SEEK_STEP); startFf("LEFT") }
                     "RIGHT" -> { seekRel(SEEK_STEP); startFf("RIGHT") }
                     "UP" -> changeBrightness(BRIGHT_STEP)
@@ -1486,29 +1534,13 @@ class AppState(val ctx: Context) {
             }
         } else {
             when (e) {
-                "UP", "DOWN" -> {
-                    when (focusArea) {
-                        "video" -> focusArea = "meta"
-                        "meta" -> focusQueue()
-                        else -> {
-                            queueSel = (queueSel + if (e == "UP") -1 else 1)
-                                .coerceIn(0, maxOf(0, queue.size - 1))
-                            queueTop = -1
-                        }
-                    }
-                }
-                "LEFT" -> if (focusArea == "queue") {
-                    queueSel = maxOf(0, queueSel - 1); queueTop = -1
-                } else focusPrev()
-                "RIGHT" -> if (focusArea == "queue") {
-                    queueSel = minOf(maxOf(0, queue.size - 1), queueSel + 1); queueTop = -1
-                } else focusNext()
+                "UP", "DOWN", "LEFT", "RIGHT" -> navFocusWin(e)
                 "A" -> when (focusArea) {
-                    "video" -> enterFullscreen()
+                    "video" -> winVideoAction()
                     "queue" -> { queueIdx = queueSel; playCurrent() }
                     else -> toggleFav()
                 }
-                "START" -> enterFullscreen()
+                "START" -> winVideoAction()
                 "Y" -> togglePlay()
                 "B" -> {
                     // 母体:列表焦点时先退回画面焦点,再按才回视频库
@@ -1532,14 +1564,48 @@ class AppState(val ctx: Context) {
         }
     }
 
-    private fun focusPrev() {
-        focusArea = WIN_AREAS[((WIN_AREAS.indexOf(focusArea) - 1) + WIN_AREAS.size) % WIN_AREAS.size]
-        if (focusArea == "queue") { queueSel = queueIdx; queueTop = -1 }
+    /**
+     * 小窗画面焦点按 A / START:恢复到小窗还没起的影片先起播(和点缩略图一致),
+     * 已起播再按才进全屏。以前直接 enterFullscreen() → 停在全屏“未在播放”空页,
+     * 要再按一下 A 才播(用户:需按两下 A 才播放;而那页里 L1/R1 又被拦,像“切不了页”)。
+     */
+    private fun winVideoAction() {
+        if (!loaded && video != null) {
+            if (queue.isEmpty()) video?.let { playVideo(it) } else togglePlay()
+        } else {
+            enterFullscreen()
+        }
     }
 
-    private fun focusNext() {
-        focusArea = WIN_AREAS[(WIN_AREAS.indexOf(focusArea) + 1) % WIN_AREAS.size]
-        if (focusArea == "queue") { queueSel = queueIdx; queueTop = -1 }
+    /**
+     * 小窗方向键:四个方向只在元素之间移动焦点(与母体 _nav_focus_win 同规则)。
+     * 布局是「画面左上 / 信息左下 / 列表右侧」:
+     *   video → 右去 queue、下去 meta、↑/← 提示先进全屏
+     *   meta  → ↑/← 回 video、右去 queue
+     *   queue → ← 回 video,↑ 在首项越界也回 video,↑↓ 在列表内选片
+     * 以前 queue 聚焦时 ←→ 被拿去移动队列光标、没有回头路,按左永远选不回播放框。
+     */
+    private fun navFocusWin(e: String) {
+        when (focusArea) {
+            "queue" -> when (e) {
+                "LEFT" -> focusArea = "video"
+                "UP" -> if (queueSel <= 0 || queue.isEmpty()) focusArea = "video"
+                        else { queueSel -= 1; queueTop = -1 }
+                "DOWN" -> if (queue.isNotEmpty()) {
+                    queueSel = minOf(queue.size - 1, queueSel + 1)
+                    queueTop = -1
+                }
+            }
+            "meta" -> when (e) {
+                "UP", "LEFT" -> focusArea = "video"
+                "RIGHT" -> if (queue.isNotEmpty()) focusQueue()
+            }
+            else -> when (e) {
+                "RIGHT" -> if (queue.isNotEmpty()) focusQueue()
+                "DOWN" -> focusArea = "meta"
+                "UP", "LEFT" -> toastFor(1.4, "按 A 进全屏后再用方向键")
+            }
+        }
     }
 
     /** 点列表面板空白处:把光标焦点换到队列并对齐当前集。 */
@@ -1590,20 +1656,26 @@ class AppState(val ctx: Context) {
         }
     }
 
-    /** 扳机切集:默认要双击才生效(设置里可关),防止走路时误切。 */
-    private fun trigPrev() {
-        if (!bool(settings["trig_double"], true) || tapTwice("L2")) prevVideo()
-    }
+    /** 扳机切集(母体 _ltrig):默认要双击确认(设置里可关),防止走路时误切。 */
+    private fun trigPrev() = trigDouble("L2") { prevVideo() }
 
-    private fun trigNext() {
-        if (!bool(settings["trig_double"], true) || tapTwice("R2")) nextVideo()
-    }
+    private fun trigNext() = trigDouble("R2") { nextVideo() }
 
-    private fun tapTwice(key: String): Boolean {
+    /**
+     * 扳机双击确认。⚠ 双击成功后必须清掉记录:以前成功后还留着时刻,
+     * 1 秒内再按一下就被当成又一次双击 → 表现为"有时候单击 L2/R2 也切集"。
+     */
+    private fun trigDouble(key: String, action: () -> Unit) {
+        if (!bool(settings["trig_double"], true)) { action(); return }
         val t = now()
         val prev = trigAt[key] ?: 0.0
-        trigAt[key] = t
-        return (t - prev) < TRIG_DBL_WINDOW.toDouble()
+        if (prev > 0.0 && t - prev < TRIG_DBL_WINDOW.toDouble()) {
+            trigAt[key] = 0.0
+            action()
+        } else {
+            trigAt[key] = t
+            toastFor(1.0, "双击才切集,再按一次 %s 确认", key)
+        }
     }
 
     fun changeBrightness(delta: Float) {

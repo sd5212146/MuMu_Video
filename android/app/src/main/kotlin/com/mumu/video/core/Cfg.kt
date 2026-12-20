@@ -14,8 +14,8 @@ import java.io.File
 object Cfg {
     const val APP_NAME = "MuMuVideo"
 
-    /** 版本号：与 H700 / MIYOO 三端统一同一版本号(不带后缀)。 */
-    const val VERSION = "0.3.2"
+    /** 版本号：0.3.2a(与 MIYOO 同带 a 后缀;H700 仍 0.3.2)。 */
+    const val VERSION = "0.3.2a"
 
     /** 横屏布局基准高度(虚拟像素)。所有尺寸常量都是相对它的 720×480 原值。 */
     const val BASE_H = 480f
@@ -63,7 +63,7 @@ object Cfg {
     val CHARSET_NAMES = listOf("自动", "GBK 简体", "Big5 繁体", "UTF-8", "日文", "西欧")
 
     val SCAN_SCOPES = listOf("只扫常见目录", "扫整张卡")
-    /** 手柄脸键键位: 自动(按设备识别 NS) / Xbox / Switch。 */
+    /** 手柄脸键键位: 自动(按设备识别 NS) / Xbox / Switch。默认 Switch(掌机多为 NS 布局)。 */
     val PAD_LAYOUTS = listOf("自动", "Xbox", "Switch")
     val VIEW_NAMES = listOf("列表", "宫格")
 
@@ -98,7 +98,7 @@ object Cfg {
         "thumb" to true,
         "hide_progress" to false,
         "show_fps" to false,
-        "pad_layout" to 0,
+        "pad_layout" to 2,
     )
 
     // ---- 运行时目录(init() 之后才有值) ----

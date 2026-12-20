@@ -1,4 +1,4 @@
-MuMuVideo v0.3.2 · 视频播放器（安卓版）
+MuMuVideo v0.3.2a · 视频播放器（安卓版）
 
 一、安装
 1. 把压缩包里的 MuMuVideo.apk 传到手机 / 掌机里，点它安装。
