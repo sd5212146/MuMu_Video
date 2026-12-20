@@ -130,7 +130,11 @@ libx265 2.6MB、libdb-5.3 1.6MB。它们都是 DT_NEEDED,直接删会 dlopen 失
 - **打包发布**:`Updata.txt` 加 v0.3.2a 条目后重打 `Dev/release/MuMuVideo-MIYOO v0.3.2a.zip`
   (20 条目 38.34MB,Readme 首行 / 包内 config.py 均为 v0.3.2a,sha256
   `cb9c1c55…`);旧 v0.3.2 zip 由脚本自动删除。`gh_release.ps1` 改为 tag `v0.3.2a` /
-  只传 `MuMuVideo-MIYOO*.zip`(H700 / 安卓仍看 v0.3.2 release)。推送与 Release 结果见下一条。
+  只传 `MuMuVideo-MIYOO*.zip`(H700 / 安卓仍看 v0.3.2 release)。
+- **推送**:commit `974200f` 已推 `origin/main`;GitHub Release
+  <https://github.com/sd5212146/MuMu_Video/releases/tag/v0.3.2a> 已建(id=490054464,
+  非 draft),附件 `MuMuVideo-MIYOO.v0.3.2a.zip`(38.34MB)上传完,在线 SHA256 与本地
+  一致(`cb9c1c55…`)。
 
 ### 2026-12-21 下午(打包发布 v0.3.1)
 
