@@ -1,4 +1,4 @@
-MuMuVideo v0.3.2 · 视频播放器（ANBERNIC RG34xx / H700）
+MuMuVideo v0.3.3 · 视频播放器（ANBERNIC RG34xx / H700）
 
 一、安装
 1. 把本压缩包解压到 TF 卡根目录，会得到：

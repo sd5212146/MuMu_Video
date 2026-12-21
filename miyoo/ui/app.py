@@ -305,7 +305,10 @@ class App:
         self._auds = []
         self._track_kick = 0.0
         self._thumb_queue = []
-        self._thumb_busy = False
+        self._thumb_busy = 0      # 正在抽帧的线程数(并发上限见 _maybe_thumbs)
+        self._thumb_fail = set()  # 本会话抽失败的 path(不再重试,防重排无限卡在同一批)
+        self._root_page = 0       # 进目录前的视频库最外层页码/选中(按 B 回来恢复)
+        self._root_sel = 0
         self._frame_stub = None      # 离屏验证用的假视频帧
         # 电源 / 盒盖 / 背光(与 mu_music 同一套字段名,便于对照排障)
         self._inhibit = None
@@ -1116,32 +1119,45 @@ class App:
                             if v.path == keep), 0)
                 self.playlist.set_list(items, pos)
                 self.video = self.playlist.current()
+            self._thumb_fail = set()     # 重新扫描后:失败的缩略图再给一次机会
             self._queue_thumbs()
         except Exception as e:
             logger.error("重连队列失败", e)
 
     def _maybe_thumbs(self):
-        """后台为可见行生成缩略图,一次一张,避免抢解码 CPU。"""
+        """后台为可见行生成缩略图,并发 2 路。
+        ffmpeg 每张 1~2s(大头是读片+解码,不是参数),串行一页 6 张要 8s+;
+        H616 4 核开 2 路能把一页拉到 4~5s。MIYOO 的 libmpv 抽帧本身是单 worker
+        队列,多一路只是排队不抢资源。"""
         if not self.settings.get("thumb", True) or config.OFFSCREEN:
             return
         # 正在播放时暂停抽帧:后台抽帧线程会另起一个 libmpv 实例,与主
         # 播放器抢 CPU,导致 1080p 掉帧 + 音频 underrun 爆音。离开播放再补。
         if self.page == PAGE_PLAYER and self._playing and self._loaded:
             return
-        if self._thumb_busy or not self._thumb_queue:
+        if self._thumb_busy >= 2 or not self._thumb_queue:
             return
         path = self._thumb_queue.pop(0) if self._thumb_queue else None
         if path is None:
             return
         import threading
         video = self.library.find(path)
-        if video is None or vl.load_thumb(video, THUMB_GEN_W, THUMB_GEN_H):
+        if video is None:
+            logger.error("缩略图跳过:找不到条目 %s" % path)
+            return
+        if vl.has_thumb(video, THUMB_GEN_W, THUMB_GEN_H):
             return
 
+        self._thumb_busy += 1
+
         def work(v=video):          # 默认参数绑定,不能只靠闭包里的循环变量
-            self._thumb_busy = True
             try:
-                vl.make_thumb(v, THUMB_GEN_W, THUMB_GEN_H)
+                r = vl.make_thumb(v, THUMB_GEN_W, THUMB_GEN_H)
+                if r is None:
+                    # 失败记黑名单(否则每次按键/翻页重排都会反复卡在同一批)
+                    self._thumb_fail.add(v.path)
+                    logger.error("缩略图失败(返回空) %s %s" % (
+                        os.path.basename(v.path), getattr(vl, "_last_err", "")))
                 # 抽帧时顺手把时长也探了:列表要显示时长,而 ffprobe 很快
                 if not v.dur:
                     d = self.library.probe_duration(v.path)
@@ -1149,7 +1165,8 @@ class App:
                         self.library.save_db()
             except Exception as e:
                 logger.error("缩略图失败 %s" % os.path.basename(v.path), e)
-            self._thumb_busy = False
+            finally:
+                self._thumb_busy -= 1
         threading.Thread(target=work, daemon=True).start()
 
     # ---------- 按键 ----------
@@ -1418,6 +1435,11 @@ class App:
             self._toast(tr("没有可播放的视频"))
             self.page = PAGE_LIBRARY
             return
+        if not self._loaded:
+            # 启动恢复的待命态(还没起播):按 A 直接起播;起播失败别进空全屏
+            self._play_current(play=True)
+            if not self._loaded:
+                return
         self._fullscreen = True
         self._focus_area = "video"
         if not self._playing and self.player and self._loaded:
@@ -1526,6 +1548,8 @@ class App:
         elif e == "A":
             idx = self._abs_sel(len(rows), per)
             if 0 <= idx < len(rows):
+                self._root_page = self.page_no
+                self._root_sel = self.row_sel
                 self._open_group(rows[idx])
         elif e == "B":
             self._exit_request()
@@ -1577,6 +1601,10 @@ class App:
             self.toggle_view()
         elif e == "B":
             self.level = LEVEL_ROOT
+            # ☠ 必须恢复最外层的页码/选中:目录里翻过页时 page_no 可能是 3,
+            #   带回 root 会越界 → _visible() 取空 → 中间一片白屏
+            self.page_no = getattr(self, "_root_page", 0)
+            self.row_sel = getattr(self, "_root_sel", 0)
             self.focus = "list"
         self._queue_thumbs()
 
@@ -1624,13 +1652,28 @@ class App:
         self._save_settings()
 
     def _queue_thumbs(self):
-        """把当前页可见行的视频排进缩略图队列(按可见顺序)。"""
-        if self.level != LEVEL_FOLDER or not self.settings.get("thumb", True):
+        """把缺缩略图的视频排进后台队列:目录页时当前页/下一页优先,其余全库随后。
+        视频库最外层顶部的「获取缩略图 X/Y」按全库算,所以队列要覆盖全库
+        (以前只排当页+下一页,进度数字永远不会涨到顶)。"""
+        if not self.settings.get("thumb", True):
             return
-        rows = self._rows()
-        per = self._per_page()
-        lo = self.page_no * per
-        self._thumb_queue = [v.path for v in rows[lo:lo + per]]
+        first = []
+        if self.level == LEVEL_FOLDER:
+            rows = self._rows()
+            per = self._per_page()
+            lo = self.page_no * per
+            first = rows[lo:lo + 2 * per]
+        q = []
+        seen = set()
+        fail = self._thumb_fail
+        for v in list(first) + list(self.library.videos):
+            p = v.path
+            if p in seen or p in fail:
+                continue
+            seen.add(p)
+            if not vl.has_thumb(v, THUMB_GEN_W, THUMB_GEN_H):
+                q.append(p)
+        self._thumb_queue = q
 
     def _exit_request(self):
         """视频库首页连按两次 B 才退出(与 mu_music 一致)。"""
@@ -2750,9 +2793,23 @@ class App:
         n = self.library.count()
         right = tr("共 %d 个视频", n) if n else ""
         self._topbar("视频库", right, icons=("refresh",) if self.library.scanning else ())
+        # 获取缩略图进度:只在视频库最外层顶部中间显示(字体同右侧那个),
+        # X=全库已有缩略图数 / Y=全库视频数;后台任务完/全部有图就消失。
+        if (n and self.settings.get("thumb", True)
+                and (self._thumb_busy > 0 or self._thumb_queue)):
+            have = sum(1 for v in self.library.videos
+                       if vl.has_thumb(v, THUMB_GEN_W, THUMB_GEN_H))
+            if have < n:
+                ui.text_centered(w // 2, self._hint_off() + TOPBAR_H // 2 + 2,
+                                 tr("获取缩略图 %d/%d", have, n),
+                                 size=17, color=ui.text_sub)
         top = self._chrome_top() + 6
         bottom = h - NAV_H - 10
         per = self._page_rows(GROUP_ROW_H)
+        pages = max(1, (len(groups) + per - 1) // per)
+        if self.page_no >= pages:          # 越界兜底:宁可翻回上一页不能白屏
+            self.page_no = pages - 1
+            self.row_sel = 0
         rows = self._visible(groups, per)
         y = top + 4
         for i, g in rows:
@@ -2829,6 +2886,11 @@ class App:
         self._topbar(gname, tr("%d 个视频", len(rows)) if rows else "", back=True)
         top = self._chrome_top() + 4
         bottom = h - NAV_H - 10
+        if rows:
+            per = self._per_page()
+            if self.page_no >= max(1, (len(rows) + per - 1) // per):
+                self.page_no = 0
+                self.row_sel = 0
         if self._is_grid() and self.settings.get("thumb", True):
             self._render_lib_grid(w, rows, top, bottom)
         else:
@@ -2841,6 +2903,19 @@ class App:
         if not self.settings.get("thumb", True):
             return None
         return vl.load_thumb(v, THUMB_GEN_W, THUMB_GEN_H)
+
+    def _request_thumb(self, v):
+        """小窗没画面可显示时,把当前视频插到缩略图队列最前面(优先)。"""
+        if (not self.settings.get("thumb", True) or config.OFFSCREEN
+                or v is None or not getattr(v, "path", None)):
+            return
+        q = getattr(self, "_thumb_queue", None)
+        if q is None:
+            self._thumb_queue = [v.path]
+        else:
+            if v.path in q:
+                q.remove(v.path)
+            q.insert(0, v.path)     # 当前要显示的封面优先,别排到队尾干等
 
     def _render_lib_grid(self, w, rows, top, bottom):
         """宫格视图:大图在上,名字在下。这是视频播放器该有的样子。"""
@@ -2983,15 +3058,17 @@ class App:
         return time.time() < self._ctrl_until
 
     def render_player(self):
-        """三态:未装载=空提示,全屏=沉浸观影,小窗=画中画+参数+控件。"""
+        """三态:无影片=空提示,全屏=沉浸观影,小窗=画中画+参数+控件。
+        启动恢复了上次影片(未起播)也走小窗布局:画面框用缩略图顶住
+        (以前落空态页,整屏近黑一片,用户当黑屏)。"""
         ui = self.ui
         w, h = ui.screen_width, ui.screen_height
-        if not self._loaded and self._frame_stub is None:
+        if self.video is None and self._frame_stub is None:
             self._render_player_empty(w, h)
             self._maybe_nav()
             self._render_top_strip()
             return
-        if self._fullscreen:
+        if self._fullscreen and self._loaded:
             self._render_fullscreen(w, h)
         else:
             self._render_windowed(w, h)
@@ -3130,6 +3207,11 @@ class App:
             img = self._thumb_img(self.video)
             if img is not None:
                 ui.fit_frame(img, [wx, wy, wx + ww, wy + wh], rounded=8)
+            else:
+                # 缩略图还没生成:请后台优先抽这一张;先用占位图标顶着,别留纯黑
+                self._request_thumb(self.video)
+                ui.icon_aa(wx + ww // 2, wy + wh // 2, "film",
+                           ui.tint(ui.fg, 0.25), r=26)
         elif frame is not None:
             ui.video_frame(frame, [wx, wy, wx + ww, wy + wh],
                            mode=self.settings.get("aspect", "keep"), rounded=8)
@@ -3629,11 +3711,12 @@ class App:
         img = None
         try:
             from PIL import Image
-            img = Image.open(config.LOGO_FILE).convert("RGB")
+            # logo.png 本身已是圆角矩形(RGBA,四角透明);直接缩、保留 alpha,
+            # 不再叠 _rounded(那会把四角填成页面 bg 色,贴到卡片上有色差)
+            img = Image.open(config.LOGO_FILE).convert("RGBA")
             r = float(size) / max(img.size)
             img = img.resize((max(1, int(img.width * r)), max(1, int(img.height * r))),
                              Image.LANCZOS)
-            img = self.ui._rounded(img, max(2, int(min(img.size) * 0.14)))
         except Exception as e:
             logger.error("读 logo 失败", e)
             img = None
@@ -3712,7 +3795,7 @@ class App:
         ui.top_bar([x0, y0, x0 + bw, y0 + bh], 18, 8, ui.accent)
         logo = self._logo_img(72)
         if logo is not None:
-            ui.active_image.paste(logo, (cx - 36, y0 + 22))
+            ui.active_image.paste(logo, (cx - 36, y0 + 22), logo)   # 带 alpha 贴,圆角透出卡片底
         ui.text_centered(cx, y0 + 112, "MuMu Video", size=27, color=ui.fg)
         ui.text_centered(cx, y0 + 138, tr("为掌机而生的本地视频播放器"),
                          size=14, color=ui.text_sub)
@@ -3872,14 +3955,15 @@ class App:
             return cache
         img = None
         try:
-            from PIL import Image, ImageDraw
+            from PIL import Image, ImageChops, ImageDraw
             img = Image.open(config.LOGO_FILE).convert("RGBA")
             img.thumbnail((size, size), Image.LANCZOS)
             mask = Image.new("L", img.size, 0)
             ImageDraw.Draw(mask).rounded_rectangle(
                 [0, 0, img.size[0] - 1, img.size[1] - 1],
                 radius=max(2, int(min(img.size) * 0.18)), fill=255)
-            img.putalpha(mask)
+            # logo 自带圆角 alpha:与源 alpha 相乘(直接 putalpha 会把透明角覆盖回不透明)
+            img.putalpha(ImageChops.multiply(img.getchannel("A"), mask))
         except Exception as e:
             logger.error("读 logo 失败", e)
             img = None
@@ -3890,6 +3974,8 @@ class App:
         ui = self.ui
         w, h = ui.screen_width, ui.screen_height
         ui.active_image.paste(self._splash_bg(), (0, 0))
+        # 四周收 2px 黑边:别让亮红顶满屏幕四边(安卓同款,三端统一;用户定稿 2px)
+        ui.rect([0, 0, w - 1, h - 1], outline="#000000", width=2)
         img = self._splash_logo(200)
         if img is not None:
             ui.active_image.paste(img, (w // 2 - img.width // 2,

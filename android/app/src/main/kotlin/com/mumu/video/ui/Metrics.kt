@@ -2,7 +2,7 @@ package com.mumu.video.ui
 
 import androidx.compose.runtime.Immutable
 import com.mumu.video.core.Cfg
-import kotlin.math.roundToInt
+import kotlin.math.ceil
 
 /**
  * 皮肤尺寸 —— 虚拟像素坐标系。
@@ -65,8 +65,8 @@ class Metrics(val scale: Float, val vw: Int, val vh: Int, val portrait: Boolean)
                 val portrait = sh > sw
                 val s0 = ((if (portrait) sw / Cfg.BASE_W else sh / Cfg.BASE_H) * extra)
                     .coerceAtLeast(0.05f)
-                val vw = (sw / s0).roundToInt().coerceAtLeast(240)
-                val vh = (sh / s0).roundToInt().coerceAtLeast(240)
+                val vw = ceil(sw / s0).toInt().coerceAtLeast(240)
+                val vh = ceil(sh / s0).toInt().coerceAtLeast(240)
                 val fit = minOf(wPx / vw.toFloat(), hPx / vh.toFloat())
                 return Metrics(fit, vw, vh, portrait)
             }
@@ -75,10 +75,15 @@ class Metrics(val scale: Float, val vw: Int, val vh: Int, val portrait: Boolean)
             var s = if (portrait) wPx / Cfg.BASE_W else hPx / Cfg.BASE_H
             s = s.coerceAtLeast(0.05f)
             s *= extra
+            // ⚠ 虚拟宽高必须向上取整(ceil),不能用 round:
+            //   round 会让 vw*scale 比真实宽少最多 1px(例 720x720@480dpi:
+            //   extra 1.08 → scale 1.62、vw=round(444.44)=444、444*1.62=719.28),
+            //   整屏铺底/透明的画面区就少盖最右/最下那 1px,露出窗口底色
+            //   mu_bg(#B02A2A 红)——真机表现为屏幕右边一条贯穿全高的红线。
             return Metrics(
                 s,
-                (wPx / s).roundToInt().coerceAtLeast(240),
-                (hPx / s).roundToInt().coerceAtLeast(240),
+                ceil(wPx / s).toInt().coerceAtLeast(240),
+                ceil(hPx / s).toInt().coerceAtLeast(240),
                 portrait,
             )
         }

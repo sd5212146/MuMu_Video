@@ -10,10 +10,10 @@ $ErrorActionPreference = 'Stop'
 $root      = 'e:\Program\MuMuVideo-Open'          # local repo root
 $owner     = 'sd5212146'                          # GitHub account
 $repo      = 'MuMu_Video'                         # repository name
-$tag       = 'v0.3.2a'                            # release tag
-$title     = 'MuMuVideo v0.3.2a (MIYOO + Android)'
+$tag       = 'v0.3.3'                            # release tag
+$title     = 'MuMuVideo v0.3.3 (H700 + MIYOO + Android)'
 $bodyFile  = 'Dev\_scratch\release_body.md'       # release notes, UTF-8, relative to $root
-$assetGlob = 'Dev\release\MuMuVideo-* v0.3.2a.zip'   # attachments to upload, relative to $root
+$assetGlob = 'Dev\release\MuMuVideo-* v0.3.3.zip'   # attachments to upload, relative to $root
 $proxy     = 'http://127.0.0.1:10808'             # set to '' if no proxy is needed
 # ======================================================
 

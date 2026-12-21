@@ -60,6 +60,10 @@ class Video(object):
         return _fmt_time(self.dur) if self.dur else "--:--"
 
 
+# save_db 的 tmp+replace 防并发写坏(缩略图 2 线程同时回填时长 / 主线程 remember)
+_json_lock = threading.Lock()
+
+
 class VideoLibrary:
     def __init__(self, logger=None):
         self.log = logger
@@ -129,10 +133,11 @@ class VideoLibrary:
 
     def _save_json(self, path, data):
         try:
-            tmp = path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=1)
-            os.replace(tmp, path)
+            with _json_lock:
+                tmp = path + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(data, f, ensure_ascii=False, indent=1)
+                os.replace(tmp, path)
             return True
         except Exception as e:
             if self.log:
@@ -366,11 +371,24 @@ THUMB_MEM_MAX = 48
 _thumb_lock = threading.Lock()
 _thumb_path_memo = {}
 _ffmpeg_ok = None
+_ffmpeg_err = ""
+_ffmpeg_try_t = 0.0
+_last_err = ""      # 最近一次 make_thumb 失败原因(诊断用,返回 None 时给出痕迹)
 
 
 def _ffmpeg_env():
-    """给 ffmpeg/ffprobe 子进程补上能用的 fontconfig。"""
+    """给 ffmpeg/ffprobe 子进程的干净环境。
+    - fontconfig 靠 /tmp/mv_libfix 软链(系统 pango/fontconfig ABI 错配,ffmpeg 起不来)
+    - ⚠ 不能继承 live 的 LD_LIBRARY_PATH: dmenu_ln 导出的是
+      /usr/lib32:/usr/lib:/mnt/vendor/lib:…cedar/lib,其中 /mnt/vendor/lib 带旧
+      libpng 等库,会让 ffmpeg 的 muxer 探测失效 —— 报
+      "Unable to find a suitable output format '*.png'"(H700 实测:live 下整批
+      缩略图失败,shell 里同样命令却能成)。只留自己补的 fontconfig 目录。
+    - alsa_pass 的 LD_PRELOAD 对 ffmpeg 无用,也摘掉。
+    """
     env = dict(os.environ)
+    env.pop("LD_PRELOAD", None)
+    env.pop("LD_LIBRARY_PATH", None)
     real = None
     for p in config.FONTCONFIG_CANDIDATES:
         if os.path.exists(p):
@@ -384,24 +402,30 @@ def _ffmpeg_env():
                 if os.path.lexists(link):
                     os.remove(link)
                 os.symlink(real, link)
-            cur = env.get("LD_LIBRARY_PATH", "")
-            if FFMPEG_LIBDIR not in cur:
-                env["LD_LIBRARY_PATH"] = (FFMPEG_LIBDIR + os.pathsep + cur
-                                          if cur else FFMPEG_LIBDIR)
         except Exception:
             pass
+        env["LD_LIBRARY_PATH"] = FFMPEG_LIBDIR
     return env
 
 
 def ffmpeg_available():
-    global _ffmpeg_ok
-    if _ffmpeg_ok is None:
-        try:
-            subprocess.check_output(["ffmpeg", "-version"], stderr=subprocess.DEVNULL,
-                                    env=_ffmpeg_env(), timeout=8)
-            _ffmpeg_ok = True
-        except Exception:
-            _ffmpeg_ok = False
+    global _ffmpeg_ok, _ffmpeg_err, _ffmpeg_try_t
+    if _ffmpeg_ok is True:
+        return True
+    # 失败不永久缓存:隔 5s 再试——启动瞬间的瞬态失败(内存/IO 忙)
+    # 不该把整个会话的抽帧判死(否则队列秒被跳过光、不留任何记录)
+    now = time.time()
+    if _ffmpeg_ok is False and now - _ffmpeg_try_t < 5.0:
+        return False
+    _ffmpeg_try_t = now
+    try:
+        subprocess.check_output(["ffmpeg", "-version"], stderr=subprocess.DEVNULL,
+                                env=_ffmpeg_env(), timeout=8)
+        _ffmpeg_ok = True
+        _ffmpeg_err = ""
+    except Exception as e:
+        _ffmpeg_ok = False
+        _ffmpeg_err = repr(e)
     return _ffmpeg_ok
 
 
@@ -420,11 +444,16 @@ def _cache_path(video, w, h):
 
 
 def make_thumb(video, w=160, h=90, seek=None):
-    """抽一帧存进缓存。返回缓存路径或 None。会阻塞,只可在后台线程调。"""
+    """抽一帧存进缓存。返回缓存路径或 None。会阻塞,只可在后台线程调。
+    失败原因记在模块级 `_last_err`(以前返回 None 毫无痕迹,现场无法归因)。"""
+    global _last_err
     if not ffmpeg_available():
+        _last_err = "ffmpeg_unavailable:%s" % _ffmpeg_err
         return None
     out = _cache_path(video, w, h)
     if os.path.isfile(out) and os.path.getsize(out) > 0:
+        with _thumb_lock:      # 文件已在:清掉之前可能缓的 None(负缓存)
+            _thumb_mem.pop((video.path, w, h), None)
         return out
     dur = video.dur or 0.0
     if seek is None:
@@ -435,16 +464,31 @@ def make_thumb(video, w=160, h=90, seek=None):
                             "pad=%d:%d:(ow-iw)/2:(oh-ih)/2:black" % (w, h, w, h),
            "-y", out]
     try:
-        subprocess.run(cmd, stderr=subprocess.DEVNULL, env=_ffmpeg_env(), timeout=20)
-    except Exception:
+        r = subprocess.run(cmd, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.PIPE, env=_ffmpeg_env(), timeout=20)
+    except Exception as e:
+        _last_err = "run:" + repr(e)
         return None
     if os.path.isfile(out) and os.path.getsize(out) > 0:
+        with _thumb_lock:      # 生成成功:清掉之前缓的 None(负缓存)
+            _thumb_mem.pop((video.path, w, h), None)
         return out
+    _last_err = "rc=%s %s" % (getattr(r, "returncode", "?"),
+                              (r.stderr or b"")[:200].decode("utf-8", "replace"))
     try:
         os.remove(out)
     except OSError:
         pass
     return None
+
+
+def has_thumb(video, w=160, h=90):
+    """缓存文件是否已存在(轻量:只 stat,不读图解码)。排队路径用它判已生成。"""
+    p = _cache_path(video, w, h)
+    try:
+        return os.path.isfile(p) and os.path.getsize(p) > 0
+    except OSError:
+        return False
 
 
 def load_thumb(video, w=160, h=90):
@@ -463,10 +507,13 @@ def load_thumb(video, w=160, h=90):
             img = Image.open(path).convert("RGB")
         except Exception:
             img = None
-    with _thumb_lock:
-        _thumb_mem[key] = img
-        while len(_thumb_mem) > THUMB_MEM_MAX:
-            _thumb_mem.popitem(last=False)
+    if img is not None:
+        # ⚠ 只缓存成功的图:None 不能缓存 —— 负缓存后缩略图生成出来了
+        #   这里仍一直返回旧的 None(视频库 26/26 生成完、切播放页仍无缩略图)
+        with _thumb_lock:
+            _thumb_mem[key] = img
+            while len(_thumb_mem) > THUMB_MEM_MAX:
+                _thumb_mem.popitem(last=False)
     return img
 
 

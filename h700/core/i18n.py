@@ -38,6 +38,7 @@ EN = {
     "TF卡1": "TF Card 1",
     "TF卡2/U盘": "TF Card 2 / USB",
     "共 %d 个视频": "%d videos",
+    "获取缩略图 %d/%d": "Loading thumbnails %d/%d",
     "%d 个文件夹": "%d folders",
     "个视频": "videos",
 

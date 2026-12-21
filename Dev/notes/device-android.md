@@ -13,7 +13,7 @@
 | --- | --- |
 | 目录 | `android/`(Gradle 工程,与 `h700/`、`miyoo/` 平级) |
 | 包名 | `com.mumu.video` |
-| 版本 | `0.3.2`(三端统一,不带后缀;0.3.1a 那一次加 a 的试验已改回来) |
+| 版本 | `0.3.3`(三端统一) |
 | 语言 | Kotlin + Jetpack Compose,**整屏自绘**(不是 Material 组件堆) |
 | 播放内核 | libVLC 3.7.8(`org.videolan.android:libvlc-all`) |
 | 目标机型 | 安卓掌机(RG5xx / Retroid / Odin 一类),横屏,有触摸屏 + 手柄 |
@@ -142,6 +142,32 @@ SurfaceView 的 surface 合成在窗口之下,窗口对应位置透明时视频�
      ⚠ 看门狗的时间戳**必须用 `startAt` 而不是 `loadAt`**:`loadAt` 会被上面
      "起播后补探轨道"每 1.5s 重置,复用会让看门狗变成死代码(真机踩到)。
 
+### 4.2 虚拟像素取整与"全屏右边一条红线"
+
+真机反馈(拍屏照片):全屏播放时屏幕最右边有一条贯穿全高的细红线;
+720×720@240dpi 这台复现不了。根因是**虚拟宽高 round 反推少 1px**:
+
+- `Metrics.of` 原 `vw = round(wPx / scale)`;densityDpi ≥ 400 时 `extra=1.08`。
+  例 720×720@480dpi → `scale=720/480*1.08=1.62`、`vw=round(720/1.62)=444`,
+  `444*1.62=719.28` → Compose `roundToPx` 取 **719 < 720**。
+- 整屏铺底 `rect(0,0,vw,vh)`、`bgHole`、全屏进度条都只画到 `vw*scale=719.28`,
+  最右 1px 没被画 → 透明 → 露出窗口底色 `mu_bg #FFB02A2A`(启动页那层红),
+  即"红线"。列表/设置/小窗页面同样有;全屏时 Canvas 不铺底(透视频),最明显。
+  高 dpi 竖屏手机(宽 1080/2.43=444.44)必现;720×720@240 因 480×1.5=720 整除才看不到。
+- 复现手法:`adb shell wm density 480`(不改 size)后重启 App,截图 `x=719` 整列
+  是 `(176,42,42)`;测完 `adb shell wm density reset`。
+- 修(两处,缺一不可):
+  1. `Metrics.of` 的 `vw/vh` 改 **ceil**(含 simSize 分支)→ `vw*scale ≥ 物理宽`,
+     多出来的被裁掉;
+  2. `PlayerSurface`(Host.kt):全屏直接按 `physW/physH`(rot90 时交换)铺满,
+     不再用 `box * scale`;小窗按 `floor(x*s) ~ ceil((x+w)*s)` 向外取整
+     (多出的部分被 Canvas 不透明背景盖住)。
+- 兜底(双保险):`MainActivity` 在**启动页结束时**(`splashDoneCb`,自动到点或被
+  跳过都触发)把窗口底色从 `mu_bg` 红换成 `mu_black`(#05060A) —— 红色只留给
+  冷启动首帧→启动页过渡。以后万一再漏缝(取整/挖孔/旋屏过渡)露的是黑,不再是
+  一条红线。Activity 重建(旋屏/折叠屏换屏)时 `onCreate` 里
+  `if (!app.splash) applyWindowBgBlack()` 补一次(新窗口背景又从主题回到红色)。
+
 ## 5. 布局基准:短边 480 虚拟像素(多比例统一方案)
 
 母体所有尺寸是 720×480 那套 px,且页面全部按 `SCREEN_W/SCREEN_H` 相对计算。
@@ -159,7 +185,7 @@ SurfaceView 的 surface 合成在窗口之下,窗口对应位置透明时视频�
 | 3:2 | 720×480 | 720×480 | 母体原样 |
 | 4:3 | 640×480 | 640×480 | |
 | 5:3 | 800×480 | 800×480 | |
-| 16:9 | 1280×720 / 854×480 | 853×480 | 小窗画面限高(totalH-112)给信息区保底;宫格 4 列 |
+| 16:9 | 1280×720 / 854×480 | 854×480 | 小窗画面限高(totalH-112)给信息区保底;宫格 4 列 |
 | 竖屏 | 1080×2400 等 | 480×~1067 | 专用竖屏排版,见下 |
 
 于是 `TOPBAR_H=44 / NAV_H=52 / HINT_H=28 / GROUP_ROW_H=50 / VIDEO_ROW_H=62 /
@@ -412,8 +438,11 @@ normalization)。旧版 `make_android_icon.py` 刻意把四角做成真透明,�
 只留白色图形,缩到画布的 58%(安全区 66dp/108dp ≈ 61%,留余量防遮罩削边)。
 
 ⚠ **启动页的 logo 不能用 `R.mipmap.ic_launcher`**:加了 anydpi-v26 之后
-`BitmapFactory.decodeResource` 对 adaptive XML 返回 null。现在用同图另存的
-`R.mipmap.ic_brand`(`AppStateBase.splashLogo()`)。
+`BitmapFactory.decodeResource` 对 adaptive XML 返回 null。
+现在 `AppStateBase.splashLogo()` 用 `R.drawable.ic_splash` —— `make_android_icon.py`
+另存的 **drawable-nodpi/ic_splash.png(512px)**。不要用 `mipmap/ic_brand`:它按
+密度分桶,720×720@240dpi 这台只会拿到 hdpi 的 72px,启动页要画 200 虚拟像素
+(=300px),放大 4 倍发糊(2026-12-21 换新图标时发现并改)。
 
 ## 12. 自动旋转只在竖屏窗口上生效
 
@@ -979,3 +1008,105 @@ wmv/rmvb、`hwdec=no` 仍未验。
   (⚠ GitHub 资产名会把空格换成点:`MuMuVideo-Android.v0.3.2a.zip`,匹配时归一化)。
   Release id=490054464 更新完成:正文含安卓+MIYOO 更新说明与下载表,两附件均 uploaded。
   H700 仍 v0.3.2;Updata.txt 补安卓 v0.3.2a 条目。
+
+### 2026-12-21 晚五(用户报"全屏右边一条红线":Metrics round 少 1px 露出 mu_bg)
+
+- 用户转来拍屏照片:全屏播放时屏幕最右有一条贯穿全高的细红线;本机 720×720@240
+  复现不了。根因与修法见 4.2。
+- 复现:设备 `wm density 480`(不改 size)重启 App → 起播进全屏,截图最右列 `x=719`
+  705 个像素为 `(176,42,42)`=mu_bg;小窗页同样(右列 `(194,98,99)` 抗锯齿混色)。
+- 修:
+  - `Metrics.kt` `vw/vh` 由 `roundToInt` 改 `ceil`(含 simSize 分支);
+  - `Host.kt` `PlayerSurface`:全屏用 `physW/physH`(rot90 交换)精铺,小窗 floor/ceil 外扩。
+- 修后验证(720×720@480dpi):小窗/全屏/设置页右列与底行均无红色像素
+  (小窗右列=bg `#EFF1F5`,全屏右列=视频黑,底行=进度条轨道 `#1A1D24`+accent);
+  `wm density reset` 回 240 回归:画面层 720x720、起播/全屏正常。
+- 截图与日志在 `Dev/_scratch/redline/`;设备端测试视频/截图已删、恢复原 density。
+- ⚠ 版本号仍 0.3.2a(未升版、未重打发布 zip);新 release APK 已重编并装到 ROTATE03475441。
+
+### 2026-12-21 晚六(全屏露底改黑兜底 + H700/MIYOO 移植健壮性)
+
+- 用户要求:全屏时覆盖不到的部分也应是黑色(不是红);并检查 H700/MIYOO
+  以后移植到其他设备时的同类隐患(详见 4.2 与 video-h700.md 会话记录 晚六)。
+- 安卓:`AppStateBase` 加 `splashDoneCb`(`skipSplash()` / `onFrame` 到点两处触发一次);
+  `MainActivity` hookCallbacks 挂 `applyWindowBgBlack()`(window.setBackgroundDrawable
+  ColorDrawable #05060A,幂等 bgBlacked),`onCreate` 里 `if (!app.splash)` 也补一次
+  (Activity 重建);colors.xml 注释同步。
+- 验证(ROTATE03475441,240dpi):用 `sim_size.txt=480x854` 造一块露底区——启动页
+  期间该区 (176,42,42)=mu_bg 红(冷启动过渡照旧),启动页结束后 (5,6,10)=黑 ✓;
+  删 sim_size 回归正常;480dpi 全屏回归右列/底行无红色像素;设备已恢复 density 240、
+  清理临时文件。截图 `Dev/_scratch/redline/rl_black_*.png` / `rl_final480_fs.png`。
+- H700/MIYOO:`_present` 底色本就是 RenderClear 黑;修了 H700 `_present()` stretch
+  分支视频层 to_win scale=1 不跟 UI 拉伸的错位;`detect_resolution` 未知板型/兜底改读
+  fb(modes 优先、virtual_size 带 0.6~3.2 比例过滤),H700/MIYOO 统一成 `_fb_resolution()`。
+  py_compile 通过、无真机回归。
+- ⚠ 仍未升版/未重打发布 zip。
+
+### 2026-12-21 晚七(新图标三端上线 + 版本 0.3.3)
+
+- 用户给了新图标源图 `Dev/tools/MUMUVIDEO.png`(1536×1536 RGBA,alpha 全 255;
+  红色渐变底 + 白圆环 + "MuMu" 带播放三角),三端换图标并统一版本 0.3.3。
+- 图标产物(从源图 LANCZOS 缩):
+  - `h700/logo.png` / `miyoo/logo.png` 256×256 RGB(app 内 splash/关于);
+  - `Dev/tools/imgs/MuMuVideo.png` 128×128 RGB(H700 启动器图标,与 .sh 同名);
+  - `miyoo/icon.png` 72×72 RGBA(MIYOO 启动器,config.json 的 icon/iconsel);
+  - Android:`make_android_icon.py` 从 h700/logo.png 重生成 mipmap/drawable/ic_brand;
+    新增 **drawable-nodpi/ic_splash.png 512px**(见第 11 节),`splashLogo()` 改读它。
+- 版本:`Cfg.kt`、h700/miyoo `config.py`、`build.gradle.kts`(versionCode 34 /
+  versionName 0.3.3)均 0.3.3;三 readme 首行、tools/README.md 版本表、Updata.txt
+  加 v0.3.3 条、gh_release.ps1(tag v0.3.3 / 三端 title)。
+- 真机验证(ROTATE03475441,240dpi):装 `MuMuVideo-Android v0.3.3-release.apk` →
+  桌面图标已是新图、启动页新 logo 清晰+v0.3.3、设置页右上 `v0.3.3` ✓。截图
+  `Dev/_scratch/redline/v33_splash2.png` / `v33_set.png` / `v33_home.png`。
+- 重打三个 zip(均校验 Readme 首行/Updata/图标 sha 与本地一致):
+  Android 26.97MB、H700 2.34MB(24条)、MIYOO 38.33MB(20条)。
+- ⚠ 未提交、未推 GitHub、未建 release;H700/MIYOO 未部署。
+
+### 2026-12-21 晚八(启动页四周收 2 物理像素黑边 —— 用户定稿)
+
+- 用户提议启动页红色全屏页四周画黑边;1px 试做后用户定 **2px**。
+- 安卓 `GuidePage.renderSplash`:渐变后按**物理像素**贴边画四条 `Color.BLACK`
+  (`e = 2f/scale`;右/下用 `physW/scale` 定位,不对着 ceil 过的 `vw` 画)。
+  真机截图:外圈 2 行/2 列全是 `(0,0,0)`,里侧第 3 行起是渐变红。
+- H700/MIYOO 同步:`ui.rect([0, 0, w - 1, h - 1], outline="#000000", width=2)`
+  (py_compile 通过,未部署)。
+- 三个发布 zip 已按 2px 版重打(Android zip 内 APK == app-release.apk;H700/MIYOO
+  zip 内 app.py 含 width=2 已校验;Updata 补了黑边条目)。
+  截图 `Dev/_scratch/redline/v33_border2_splash.png`。
+- ⚠ 仍未提交、未推 GitHub;H700/MIYOO 未部署。
+
+### 2026-12-21 晚十(LOGO/预览图改圆角矩形 —— 安卓侧)
+
+- 用户要求预览图和 LOGO 做圆角矩形;三端 logo 统一 18% 圆角(透明角)。
+  H700 黑屏排查与 H700/MIYOO 侧改动见 `video-h700.md` 晚十。
+- `h700/logo.png` / `miyoo/logo.png` 1024 RGBA 圆角(890KB);
+  `Dev/tools/imgs/MuMuVideo.png` 128、`miyoo/icon.png` 72 同改圆角 RGBA。
+- `make_android_icon.py` 改:`h700/logo.png` 变圆角 RGBA 后不能给
+  legacy/background/white_mark 用(四角采样会变透明黑、legacy 漏透明角)→ 新增
+  `SQUARE_SRC = Dev/tools/MUMUVIDEO.png`(1536 方图) 给这三层;`ic_splash` 改用
+  h700/logo.png(RGBA) resize 512 → 安卓启动页 logo 自动变圆角矩形(透明角透出启动页红渐变)。
+  验证 `ic_splash` 角 (0,0,0,0)、`ic_launcher_background` 角 (252,18,16) 红、legacy 不透明。
+- 重编 release(51.2MB) + 重打三个 zip(Android 27.06 / H700 3.13 / MIYOO 39.12MB);
+  RG Rotate 本轮不在线 → 安卓未安装(APK 已在 zip 里);H700/MIYOO 已部署+md5 校验。
+
+### 2026-12-21 晚十一(安卓缩略图提速:OPTION_CLOSEST_SYNC)
+
+- 用户报"视频多了生成缩略图很慢"(H700 实测单张 1-2s、MIYOO libmpv ~1s;一页 6 张要 6~16s)。
+- `VideoLibrary.grabFrame`:`getScaledFrameAtTime/getFrameAtTime` 的 `OPTION_CLOSEST`
+  (精确帧:长视频要从上一关键帧解码到目标时间,秒级) → `OPTION_CLOSEST_SYNC`(最近
+  关键帧,缩略图够用,预期快一个数量级)。
+- ⚠ RG Rotate 未连 adb → **未装机验证**;APK 已重编并进 zip(Android 27.06MB)。
+  H700/MIYOO 侧的并发 2 路/预取下一页/keyframes 改动见 video-h700.md 晚十一。
+
+### 2026-12-21 晚十二(视频库顶栏中间「获取缩略图 X/Y」)
+
+- `Widgets.kt topbar` 末尾加 `center: String = ""` 参数 → `textCentered(vw/2, y, center,
+  17f, pal.textSub)`(字体同 right)；`LibraryPage.renderLibFolder` 算 center：
+  `library.isWorking()` 且目录有缺图时 `tr("获取缩略图 %d/%d", have, rows.size)`。
+- `VideoLibrary` 新增 `hasThumb(v)`(只查 thumbFile 存在) 与 `isWorking()`
+  (`working.get() || pending 非空`)。
+- i18n `ANDROID_EN` 加 `"获取缩略图 %d/%d" → "Loading thumbnails %d/%d"`。
+- 已重编 release；RG Rotate 未在线未装(APK 已在 zip 里)。
+  H700/MIYOO 侧及验证见 video-h700.md 晚十三。
+  （晚十四修订）用户要求只放视频库最外层：进度改到 `renderLibRoot`（全库 have/n），
+  `renderLibFolder` 去掉；root 不在生成时把全库缺图塞 `thumbWanted` 驱动后台生成。

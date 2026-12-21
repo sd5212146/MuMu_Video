@@ -7,6 +7,7 @@
 """
 import json
 import os
+import re
 
 # 包根目录(mu_video/),本文件在 core/ 下多一层
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -14,7 +15,7 @@ APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP_NAME = "MuMuVideo"
 # 全局版本号(唯一来源,启动页/关于页/日志/发布脚本均引用此处)
 # 约定:版本号各位不得出现数字 4(用户要求),make_release_video.ps1 会拦住。
-VERSION = "0.3.2"
+VERSION = "0.3.3"
 APP_VERSION = VERSION
 LOGO_FILE = os.path.join(APP_DIR, "logo.png")
 
@@ -135,6 +136,29 @@ def board_name():
         return ""
 
 
+def _fb_resolution():
+    """从 fb 读实际面板分辨率(移植未知板型时的兜底)。读不到返回 None。"""
+    # modes 是面板可见时序(形如 "U:720x480p-0")
+    try:
+        with open("/sys/class/graphics/fb0/modes") as f:
+            m = re.search(r"(\d+)x(\d+)", f.read())
+        if m:
+            w, h = int(m.group(1)), int(m.group(2))
+            if 240 <= w <= 4096 and 240 <= h <= 4096:
+                return "%dx%d" % (w, h)
+    except Exception:
+        pass
+    # virtual_size 兜底;双缓冲的机子可能把 y 报成两倍,比例离谱就丢掉
+    try:
+        with open("/sys/class/graphics/fb0/virtual_size") as f:
+            w, h = (int(v) for v in f.read().strip().split(","))
+        if 240 <= w <= 4096 and 240 <= h <= 4096 and 0.6 <= w / float(h) <= 3.2:
+            return "%dx%d" % (w, h)
+    except Exception:
+        pass
+    return None
+
+
 def read_settings():
     try:
         with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
@@ -144,7 +168,15 @@ def read_settings():
 
 
 def detect_resolution():
-    return BOARD_RES.get(board_name(), "720x480")
+    name = board_name()
+    if name in BOARD_RES:
+        return BOARD_RES[name]
+    # 未知板型:按 fb 实际分辨率自适应(移植新设备时 board.ini 名字多半不在表里,
+    # 再硬回 720x480 会让画布≠窗口→UI 被拉伸、H700 硬解视频层与透明洞错位)
+    fb = _fb_resolution()
+    if fb:
+        return fb
+    return "720x480"
 
 
 def apply_resolution(choice=None, settings=None):

@@ -192,6 +192,17 @@ fun AppState.renderSplash(s: Skin) {
     val h = s.vh.toFloat()
     // 品牌红渐变背景(参考 MuMuPlayer 启动页:亮→暗竖渐变)
     s.gradientV(0f, 0f, w, h, Color.parseColor("#e53935"), Color.parseColor("#7f1414"))
+    // 四周收 2 物理像素黑边:别让亮红顶满屏幕四边(用户定稿 2px,1px 太细)。
+    // 虚拟宽高是 ceil 出来的(可能比物理宽多不到 1px),所以按物理像素贴边画:
+    // 右/下沿用 physW/scale 定位,不对着 vw 画。
+    val sc = s.m.scale
+    val e = 2f / sc
+    val pw = if (physW > 0) (physW / sc).coerceAtMost(w) else w
+    val ph = if (physH > 0) (physH / sc).coerceAtMost(h) else h
+    s.rect(0f, 0f, pw, e, Color.BLACK)
+    s.rect(0f, ph - e, pw, ph, Color.BLACK)
+    s.rect(0f, 0f, e, ph, Color.BLACK)
+    s.rect(pw - e, 0f, pw, ph, Color.BLACK)
     val logo = splashLogo()
     if (logo != null) {
         s.fit(logo, w / 2f - 100f, h / 2f - 130f, w / 2f + 100f, h / 2f + 70f)

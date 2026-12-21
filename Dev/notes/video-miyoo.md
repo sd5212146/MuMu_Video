@@ -8,7 +8,7 @@
 | 项 | 值(移植时) |
 | --- | --- |
 | 源码 | `MuMuVideo-Miyoo/`(已从 H700 拷出并改完机型差异) |
-| 版本 | **0.3.1**(与 H700 / 安卓统一,不再带 M 后缀) |
+| 版本 | **0.3.3**(与 H700 / 安卓统一,不再带 M 后缀) |
 | 母体 | `MuMuVideo-H700/` v0.1.1 |
 | 随包依赖 | `_devtools/ref/libmpv-miyoo.tar.gz`(82.58MB / 209 成员 / 解引用去重 + fontconfig 1.12.0) |
 | 设备端 | `/mnt/sdcard/App/MuMuVideo/`(launch.sh + config.json + icon.png + main.py + core/ ui/ logo.png + libmpv-miyoo.tar.gz) |

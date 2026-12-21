@@ -8,6 +8,7 @@ MIYOO Flip 355 (RK3566, 640×480, glibc 2.36, vfat SD 卡) 移植版。
 """
 import json
 import os
+import re
 
 # 包根目录(mu_video/),本文件在 core/ 下多一层
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -15,8 +16,8 @@ APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP_NAME = "MuMuVideo"
 # 全局版本号(唯一来源,启动页/关于页/日志/发布脚本均引用此处)
 # 约定:版本号各位不得出现数字 4（用户要求）;通常 H700 / MIYOO 两端统一同一版本号
-# 本次 MIYOO 单独加 a 后缀(0.3.2a,音量键修复;H700 仍 0.3.2)
-VERSION = "0.3.2a"
+# 0.3.3 起三端重新统一成同一版本号
+VERSION = "0.3.3"
 APP_VERSION = VERSION
 LOGO_FILE = os.path.join(APP_DIR, "logo.png")
 
@@ -136,16 +137,32 @@ def read_settings():
         return {}
 
 
-def detect_resolution():
-    """MIYOO Flip 固定 640×480,也可从 fb 确认"""
+def _fb_resolution():
+    """从 fb 读实际面板分辨率(移植别的机型时的兜底)。读不到返回 None。"""
+    # modes 是面板可见时序(形如 "U:640x480p-0")
     try:
-        with open("/sys/class/graphics/fb0/virtual_size") as f:
-            w, h = f.read().strip().split(",")
-            if int(w) and int(h):
-                return "%sx%s" % (w, h)
+        with open("/sys/class/graphics/fb0/modes") as f:
+            m = re.search(r"(\d+)x(\d+)", f.read())
+        if m:
+            w, h = int(m.group(1)), int(m.group(2))
+            if 240 <= w <= 4096 and 240 <= h <= 4096:
+                return "%dx%d" % (w, h)
     except Exception:
         pass
-    return "640x480"
+    # virtual_size 兜底;双缓冲的机子可能把 y 报成两倍,比例离谱就丢掉
+    try:
+        with open("/sys/class/graphics/fb0/virtual_size") as f:
+            w, h = (int(v) for v in f.read().strip().split(","))
+        if 240 <= w <= 4096 and 240 <= h <= 4096 and 0.6 <= w / float(h) <= 3.2:
+            return "%dx%d" % (w, h)
+    except Exception:
+        pass
+    return None
+
+
+def detect_resolution():
+    """MIYOO Flip 固定 640×480,也可从 fb 确认"""
+    return _fb_resolution() or "640x480"
 
 
 def apply_resolution(choice=None, settings=None):

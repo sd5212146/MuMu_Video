@@ -61,6 +61,10 @@ class Video(object):
         return _fmt_time(self.dur) if self.dur else "--:--"
 
 
+# save_db 的 tmp+replace 防并发写坏(缩略图 2 线程同时回填时长 / 主线程 remember)
+_json_lock = threading.Lock()
+
+
 class VideoLibrary:
     def __init__(self, logger=None):
         self.log = logger
@@ -130,10 +134,11 @@ class VideoLibrary:
 
     def _save_json(self, path, data):
         try:
-            tmp = path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=1)
-            os.replace(tmp, path)
+            with _json_lock:
+                tmp = path + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(data, f, ensure_ascii=False, indent=1)
+                os.replace(tmp, path)
             return True
         except Exception as e:
             if self.log:
@@ -470,6 +475,8 @@ def make_thumb(video, w=160, h=90, seek=None):
     (常驻 worker 线程 + 自持 LibmpvPlayer,避开与主播放器抢线程)。"""
     out = _cache_path(video, w, h)
     if os.path.isfile(out) and os.path.getsize(out) > 0:
+        with _thumb_lock:      # 文件已在:清掉之前可能缓的 None(负缓存)
+            _thumb_mem.pop((video.path, w, h), None)
         return out
     if ffmpeg_available():
         dur = video.dur or 0.0
@@ -503,6 +510,7 @@ def make_thumb(video, w=160, h=90, seek=None):
 _thumb_q = None
 _thumb_worker = None
 _thumb_lock = threading.Lock()
+_last_err = ""      # 最近一次抽帧失败原因(诊断用)
 
 
 def _thumb_worker_loop(q):
@@ -512,11 +520,16 @@ def _thumb_worker_loop(q):
         job = q.get()
         if job is None:
             break
-        v, w, h, out, done = job
+        v, w, h, out, done, deadline = job
+        if time.time() > deadline:
+            # 提交方已经等超时走了,别再为它白烧解码器
+            continue
         path = None
         try:
             if player is None:
-                player = LibmpvPlayer(volume=0, logger=None, hwdec="no")
+                # 抽帧也走硬解(自动=rkmpp-copy,与播放默认一致):软解一帧是抽帧
+                # 的大头;单帧硬解失败 mpv 会自动退回软解。
+                player = LibmpvPlayer(volume=0, logger=None, hwdec="auto")
                 ok, _info = player.start(audio=False)
                 if not ok:
                     done[0] = None
@@ -530,8 +543,9 @@ def _thumb_worker_loop(q):
             #   排队),而 mpv 的 duration 在 file-loaded 后还要短暂
             #   才填上,所以轮询等。彻底读不到时用固定秒数兑底,
             #   绝不落到 1.0s 的黑场淡入。
-            player.load(v.path, start_at=min(30.0, dur * 0.2) if dur > 2 else 30.0,
-                        play=True)
+            # 不传 start_at:那会走精确 seek(exact);起播点改由下面候选点的
+            # keyframes seek 来做(缩略图不需要精确到帧,快一截)
+            player.load(v.path, start_at=None, play=True)
             # 等 file-loaded
             t0 = time.time()
             while time.time() - t0 < 6.0:
@@ -557,21 +571,24 @@ def _thumb_worker_loop(q):
             best_img = None
             best_luma = -1.0
             for target in cands:
-                # seek 到候选点(第一个已由 start_at 过了,补发无害)
+                # 关键帧定位(快):缩略图不用 exact——原来 load 的 start_at 和
+                # 这里的 seek_to 各来一次 exact,是抽帧慢的主要冤枉路
                 try:
-                    player.seek_to(target)
+                    player._cmd("seek", "%.3f" % max(0.0, float(target)),
+                                "absolute", "keyframes")
                 except Exception:
                     pass
-                # 等 pos 追上目标(±3s)后 render
+                # 等 pos 落到目标附近后 render(keyframes 落点可能离目标几秒)
                 t0 = time.time()
                 img = None
                 while time.time() - t0 < 4.0:
                     player.pump_events()
                     st = player.probe() or {}
                     pos = float(st.get("pos") or 0.0)
-                    if abs(pos - target) <= 3.0:
+                    if pos > 0.5 and abs(pos - target) <= 15.0:
                         img = player.render_frame(w, h, out_mode="RGB")
-                        break
+                        if img is not None:   # 首帧还没出(update 标志未到):继续等
+                            break
                     time.sleep(0.05)
                 if img is None:
                     continue
@@ -587,6 +604,8 @@ def _thumb_worker_loop(q):
                 try:
                     best_img.save(out, "PNG", optimize=True)
                     path = out
+                    with _thumb_lock:   # 清掉之前缓的 None(负缓存)
+                        _thumb_mem.pop((v.path, w, h), None)
                 except Exception:
                     path = None
             # 下一张之前先 stop 释放上一片的解码器缓存
@@ -619,18 +638,32 @@ def _ensure_thumb_worker():
         return _thumb_q
 
 
-def _make_thumb_libmpv(video, w, h, seek=None, timeout=25.0):
-    """阻塞投递 + 等回结果。失败或超时返回 None。"""
+def _make_thumb_libmpv(video, w, h, seek=None, timeout=12.0):
+    """阻塞投递 + 等回结果。失败或超时返回 None。
+    正常一张 1~2s;12s 足够覆盖慢盘/长 seek,又不至于让卡住的片子
+    把整队拖死(提交方超时后 worker 也会跳过过期任务)。"""
+    global _last_err
     out = _cache_path(video, w, h)
     q = _ensure_thumb_worker()
     done = [None, threading.Event()]
-    q.put((video, w, h, out, done))
+    q.put((video, w, h, out, done, time.time() + timeout))
     if not done[1].wait(timeout):
+        _last_err = "worker-timeout %.0fs" % timeout
         return None
     path = done[0]
     if path and os.path.isfile(path) and os.path.getsize(path) > 0:
         return path
+    _last_err = "no-frame" if path is None else "bad-out"
     return None
+
+
+def has_thumb(video, w=160, h=90):
+    """缓存文件是否已存在(轻量:只 stat,不读图解码)。排队路径用它判已生成。"""
+    p = _cache_path(video, w, h)
+    try:
+        return os.path.isfile(p) and os.path.getsize(p) > 0
+    except OSError:
+        return False
 
 
 def load_thumb(video, w=160, h=90):
@@ -649,10 +682,13 @@ def load_thumb(video, w=160, h=90):
             img = Image.open(path).convert("RGB")
         except Exception:
             img = None
-    with _thumb_lock:
-        _thumb_mem[key] = img
-        while len(_thumb_mem) > THUMB_MEM_MAX:
-            _thumb_mem.popitem(last=False)
+    if img is not None:
+        # ⚠ 只缓存成功的图:None 不能缓存 —— 负缓存后缩略图生成出来了
+        #   这里仍一直返回旧的 None(视频库 26/26 生成完、切播放页仍无缩略图)
+        with _thumb_lock:
+            _thumb_mem[key] = img
+            while len(_thumb_mem) > THUMB_MEM_MAX:
+                _thumb_mem.popitem(last=False)
     return img
 
 

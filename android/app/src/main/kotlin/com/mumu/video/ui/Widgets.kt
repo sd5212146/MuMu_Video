@@ -76,7 +76,8 @@ fun Skin.statusBar(app: AppState) {
 
 /** 顶栏:标题 + 右侧文字/图标 + 返回箭头。返回箭头是可点区域。 */
 fun Skin.topbar(title: String, right: String = "", back: Boolean = false,
-                icons: List<String> = emptyList(), onBack: (() -> Unit)? = null) {
+                icons: List<String> = emptyList(), onBack: (() -> Unit)? = null,
+                center: String = "") {
     val y = hintOff() + Metrics.TOPBAR_H / 2f + 2f
     var x = 14f
     if (back) {
@@ -92,6 +93,8 @@ fun Skin.topbar(title: String, right: String = "", back: Boolean = false,
         rx -= 34f
     }
     if (right.isNotEmpty()) text(rx, y, I18n.tr(right), 17f, pal.textSub, "rm")
+    // 顶部中间那行(如"获取缩略图 X/Y"):字体与右侧 right 相同(17 / textSub)
+    if (center.isNotEmpty()) textCentered(vw / 2f, y, center, 17f, pal.textSub)
     line(0f, hintOff() + Metrics.TOPBAR_H + 2f, vw.toFloat(),
          hintOff() + Metrics.TOPBAR_H + 2f, pal.tint(pal.fg, 0.10f), 1f)
 }

@@ -308,6 +308,16 @@ class VideoLibrary(private val ctx: Context) {
         return thumbDirOk
     }
 
+    /** 是否已有缩略图缓存(只查文件,不解码)。 */
+    fun hasThumb(v: Video, w: Int = THUMB_W, h: Int = THUMB_H): Boolean {
+        val f = thumbFile(v, w, h)
+        return f.isFile && f.length() > 0
+    }
+
+    /** 是否正在生成缩略图(有排队或在跑)。顶栏「获取缩略图 X/Y」据此显隐。 */
+    fun isWorking(): Boolean =
+        working.get() || synchronized(pending) { pending.isNotEmpty() }
+
     /** 只读缓存,不生成(渲染路径每帧都会调,必须便宜)。 */
     fun loadThumb(v: Video, w: Int, h: Int): Bitmap? {
         if (!thumbDirReady()) return null
@@ -331,7 +341,9 @@ class VideoLibrary(private val ctx: Context) {
         // LRU 自己逐出最旧的。以前是"满 60 就 clear 整表":一屏+预读牵进 60 条后,
         // 下一帧又把正在显示的全丢了 → 长列表滚动时逐帧重解码 JPEG,卡得飞起。
         // 不 recycle:被逐出的那张可能仍被上一帧引用。
-        synchronized(thumbLock) { thumbMem[key] = bmp }
+        // ⚠ 只缓存成功的图:null 不能缓存 —— 负缓存后缩略图生成出来了这里仍
+        //   一直返回旧的 null(H700/MIYOO 同款:视频库生成完、切播放页仍无图)
+        if (bmp != null) synchronized(thumbLock) { thumbMem[key] = bmp }
         return bmp
     }
 
@@ -407,11 +419,13 @@ class VideoLibrary(private val ctx: Context) {
                 if (d > 0) setDur(v.path, d / 1000.0)
             }
             val us = ((if (v.dur > 2) v.dur * 0.15 else 1.0) * 1_000_000).toLong()
+            // 缩略图不需要精确到帧:OPTION_CLOSEST 要从上一个关键帧解码到目标时间,
+            // 长视频要解几千帧(秒级);CLOSEST_SYNC 直接取最近关键帧,快一个数量级。
             val bmp = if (Build.VERSION.SDK_INT >= 27) {
-                mmr.getScaledFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST, w, h)
+                mmr.getScaledFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, w, h)
             } else {
                 @Suppress("DEPRECATION")
-                val raw = mmr.getFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST)
+                val raw = mmr.getFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                 raw?.let { scale(it, w, h) }
             }
             bmp?.let { padTo(it, w, h) }

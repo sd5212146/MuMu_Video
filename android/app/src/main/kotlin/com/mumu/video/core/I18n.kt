@@ -72,6 +72,8 @@ private val ANDROID_EN: Map<String, String> = mapOf(
     "退出程序？" to "Quit the app?",
     "退出 MuMuVideo,回到桌面" to "Quit MuMuVideo and return to home",
     "确认退出" to "Quit now",
+    // 缩略图进度
+    "获取缩略图 %d/%d" to "Loading thumbnails %d/%d",
 )
 
 object I18n {

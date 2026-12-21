@@ -25,7 +25,24 @@ private fun Skin.renderLibRoot(app: AppState) {
     val groups = app.groups()
     val n = app.library.count()
     val right = if (n > 0) I18n.tr("共 %d 个视频", n) else ""
-    topbar("视频库", right, icons = if (app.library.scanning) listOf("refresh") else emptyList())
+    // 获取缩略图进度:只在视频库最外层顶部中间显示(字体同右侧那个),
+    // X=全库已有缩略图数 / Y=全库视频数;进入最外层也把全库缺图的排进后台。
+    var center = ""
+    if (n > 0 && app.bool(app.settings["thumb"], true)) {
+        var have = 0
+        for (v in app.library.videos) if (app.library.hasThumb(v)) have++
+        if (have < n) {
+            if (app.library.isWorking()) {
+                center = I18n.tr("获取缩略图 %d/%d", have, n)
+            } else {
+                for (v in app.library.videos) {
+                    if (!app.library.hasThumb(v)) app.thumbWanted.add(v.path)
+                }
+            }
+        }
+    }
+    topbar("视频库", right, icons = if (app.library.scanning) listOf("refresh") else emptyList(),
+           center = center)
     // 右上角那块就是"重新扫描"的入口(触摸端没有 L1/R1 那种隐藏组合)
     hit((vw - 200).toFloat(), hintOff(), vw.toFloat(), hintOff() + Metrics.TOPBAR_H, "rescan",
         onTap = { if (!app.library.scanning) app.rescanAsync() })

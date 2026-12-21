@@ -22,6 +22,9 @@
                                       背景 = logo 的红渐变满幅;前景 = 抠掉红底
                                       只留白色图形,缩进 66dp 安全区(超出部分
                                       会被各种遮罩裁掉,所以不能顶满)。
+  drawable-nodpi/ic_splash.png        启动页用的 512px 大图。不按密度分桶——
+                                      启动页要画 200 虚拟像素,分桶的 ic_brand
+                                      在低密度屏上只有 72px(hdpi),放大就糊。
 """
 import os
 
@@ -31,6 +34,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))   # Dev/tools
 DEV = os.path.dirname(HERE)                         # Dev
 ROOT = os.path.dirname(DEV)                         # 仓库根(h700 / android 所在)
 SRC = os.path.join(ROOT, "h700", "logo.png")
+# h700/logo.png 现在是圆角 RGBA(四角透明)——方形层(legacy/自适应背景/白图形)
+# 另用满幅方图源(1536),否则取四角会采到透明黑、legacy 也会漏透明角。
+SQUARE_SRC = os.path.join(HERE, "MUMUVIDEO.png")
 DST = os.path.join(ROOT, "android", "app", "src", "main", "res")
 
 # 传统图标边长(px):自适应层画布是 108dp,同一批密度下边长 = 108 × dpi/160
@@ -99,7 +105,8 @@ def scaled_into(mark, side, fill):
 
 
 def main():
-    src = Image.open(SRC).convert("RGBA")
+    # 方形层(legacy/自适应背景/白图形)用满幅方图源
+    src = Image.open(SQUARE_SRC).convert("RGB")
     # 传统图标留一点点边,贴到启动器格子里不会顶满;但**不透明**
     box = int(src.width * 0.04)
     legacy_base = src.crop((box, box, src.width - box, src.height - box)).convert("RGB")
@@ -140,6 +147,17 @@ def main():
         p = os.path.join(out_dir, "ic_launcher_foreground.png")
         fg.save(p, "PNG", optimize=True)
         print("WROTE %s  %dx%d" % (p, side, side))
+
+    # 启动页 logo:按密度分桶的 ic_brand 在低密度屏上只有 72px(hdpi),
+    # 启动页要画 200 虚拟像素(如 720@240dpi → 300 物理像素),放大就糊。
+    # 另存一份 nodpi 的 512px 大图专给启动页用(R.drawable.ic_splash)。
+    splash_dir = os.path.join(DST, "drawable-nodpi")
+    os.makedirs(splash_dir, exist_ok=True)
+    # 启动页 logo:用 h700/logo.png 的圆角 RGBA(四角透明,直接透出启动页渐变)
+    p = os.path.join(splash_dir, "ic_splash.png")
+    Image.open(SRC).convert("RGBA").resize((512, 512), Image.LANCZOS).save(
+        p, "PNG", optimize=True)
+    print("WROTE %s  512x512 (splash logo, nodpi, rounded RGBA)" % p)
 
 
 if __name__ == "__main__":

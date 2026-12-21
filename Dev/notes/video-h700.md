@@ -276,11 +276,14 @@ Y 字幕   SELECT 音轨   MENU 画面比例   X 收藏   MENU_HOLD 退出
 
 ### logo 压缩约定
 
-源图都是 1024+ 的 RGBA 但 **alpha 全 255**(完全不透明)→ 先转 RGB 直接省 1/4。
-固定输出两份:`MuMuVideo-H700/logo.png` 256px(app 内 splash/关于),
-`_devtools/tools/imgs/MuMuVideo.png` 128px(启动器图标,必须与 .sh 同名)。
-**不要用 256 色调量**:logo 背景有纸张纹理渐变,量化后最大色差 22 可见色带。
-原图备份在 `Dev/_scratch/build/logo-*-orig.png`(本项目无 git,缓存被清就找不回)。
+源图 `Dev/tools/MUMUVIDEO.png`(1536×1536 RGBA,alpha 全 255 = 完全不透明)→ 转 RGB
+直接省 1/4。2026-12-21 换新图标(红渐变圆环 + "MuMu" 带播放三角),四份产物一次缩:
+- `h700/logo.png` / `miyoo/logo.png` 256×256 RGB(app 内 splash/关于)
+- `Dev/tools/imgs/MuMuVideo.png` 128×128 RGB(H700 启动器图标,必须与 .sh 同名)
+- `miyoo/icon.png` 72×72 RGBA(MIYOO 启动器,config.json 的 icon/iconsel)
+- Android 由 `make_android_icon.py` 从 `h700/logo.png` 生成(含 nodpi ic_splash 512px)
+**不要用 256 色调量**:logo 背景有纹理渐变,量化后会出色带。原图现在就在
+`Dev/tools/MUMUVIDEO.png`(且已入 git 历史,不怕缓存被清)。
 
 ### 主题配色(已重做,与 mu_music 那套不再相同)
 
@@ -584,8 +587,9 @@ Y 字幕   SELECT 音轨   MENU 画面比例   X 收藏   MENU_HOLD 退出
 
 ### 版本号约定
 
-视频包版本线(2026-12-21 起三端统一为 **v0.3.1**,不再带 M/A 后缀;当前 **v0.3.2**,
-仍三端统一不带后缀 —— 中间安卓试过一版 `0.3.1a`,已改回来),遵守“各位不得出现数字 4”。
+视频包版本线(2026-12-21 起三端统一为 **v0.3.1**,不再带 M/A 后缀;当前 **v0.3.3**,
+三端统一 —— 中间 0.3.2a 是 MIYOO/安卓的 a 后缀小修、H700 仍 0.3.2;0.3.3 起重新收齐),
+遵守“各位不得出现数字 4”。
 `make_release.ps1`(音乐)与 `make_release_video.ps1`(视频)各自校验。
 `Dev\release\` 现在三个包并存:`MuMuPlayer v0.3.6.zip` + `MuMuPlayer-MIYOO v0.3.6M.zip`
 + **`MuMuVideo v0.1.1.zip`**(20 条目 / 2.33 MB,含 sdl2.zip、pillow.tar.gz、
@@ -596,6 +600,259 @@ libmpv.tar.gz 三个自举包)。出包后跑 `Dev/_scratch/build/verify_video_z
 ---
 
 ## 会话记录(倒序)
+
+### 2026-12-21 晚十七(缩略图生成完但 load_thumb 不刷新:负缓存 None)
+
+- 用户测:视频库看到 26/26 完成后切到播放页小窗,仍无缩略图(没刷新)。
+- 根因:`vlibrary.load_thumb` 把 `None` 也存进了内存 LRU `_thumb_mem`。
+  启动时小窗先渲染多帧(当时还没图)→ 缓存 None;后台生成完文件后 `load_thumb`
+  仍命中旧的 None → 永远不读盘。(视频库 26/26 用的是 `has_thumb` 只查文件所以准确)
+- 修(h700+miyoo 同):
+  - `load_thumb`:**只缓存成功的图**,None 不缓存(之前每帧就会读到新图)
+  - h700 `make_thumb` 两处成功 return 前、miyoo worker 存盘成功后:额外清
+    `_thumb_mem.pop((v.path,w,h), None)`(防旧负缓存残留)
+- 验证(设备上):删图→`load_thumb`=None 且不进缓存→`make_thumb`成功→`load_thumb`
+  立刻返回 (320,180) 图 ✓。check_video.sh / check_video_miyoo.sh 均 VERDICT: PASS。
+- 已部署 H700+MIYOO;随后又清空 `cache/thumbs`(保持 0 张供用户重测)。**未打包 zip(用户要求等他说)**。
+
+### 2026-12-21 晚十六(H700 缩略图整批失败根因:live 继承 dmenu_ln 的 LD_LIBRARY_PATH)
+
+- 上一轮加的 `_last_err` 抓到:复现失败时 `rc=1 [NULL @ ...] Unable to find a
+  suitable output format for '<out>.png'` —— ffmpeg 连 png 输出格式都认不出。
+- 根因:live 进程经 dmenu_ln(`/mnt/vendor/ctrl/dmenu_ln`, `export
+  LD_LIBRARY_PATH=/usr/lib32:/usr/lib:/mnt/vendor/lib`) 启动,再被 MuMuVideo.sh
+  追加 cedar/lib → ffmpeg 子进程继承此路径,`/mnt/vendor/lib` 里的旧 libpng12 等
+  库把 ffmpeg 的 muxer 探测搞挂(shell 里手动测时没这几个路径→一直成功,所以
+  之前一直复现不了)。已验证:带该 LLP 的 ffmpeg 立即报同样错;去掉则好。
+- 修:`vlibrary._ffmpeg_env()` 改为**不继承** LD_LIBRARY_PATH/LD_PRELOAD,
+  只设 `LD_LIBRARY_PATH=/tmp/mv_libfix`(自己的 fontconfig 软链);tplayer 的
+  ffprobe env 本来就覆盖所以无此问题。
+- 验证(live 模拟 env:PRELOAD+完整 LLP 下 make_thumb):「缓慢」组 1-为啥 0.99s、
+  10-300万 0.77s 全部成功 ✓。
+- 另:本轮已清空 `cache/thumbs`(用户要求,测完保持 0 张)→ 用户会用 26 张全新
+  生成重测。**用户说先别打包 zip(等他说)**。
+
+### 2026-12-21 晚十五(H700:视频库白屏 bug;缩略图失败(返回空)排查与黑名单)
+
+- 用户测试:进度涨到 13/26 后消失→白屏。现场日志:大量「缩略图失败(返回空) ffmpeg_ok=True」
+  (几乎全是「缓慢进化的人性」组,刷屏 67 条);err=67=错误日志条数(非绘制异常)。
+- 白屏根因:`_handle_lib_folder` 的 B 回最外层只改 level=LEVEL_ROOT,**没恢复 page_no**。
+  用户进全部视频后按 DOWN ×6 翻到宫格第 4 页(page_no=3),回 root 后 groups 只有 1 页
+  → `_visible(groups,per)` 取空 → 什么都不画 = 白屏(顶栏/底栏还在)。
+  修(h700+miyoo 同步):`_handle_lib_root` A 进组前记 `_root_page/_root_sel`,B 时恢复;
+  `_render_lib_root` / `_render_lib_folder` 加 page_no 越界 clamp(兜底防白屏)。
+- 缩略图失败排查:
+  - shell 里(含 launcher env:PRELOAD+cedar)`make_thumb` 对同批视频全部成功
+    (0.67~1.04s,含 seek=dur*0.15 也 OK);ffmpeg_available 在模拟 live(加载 libmpv+
+    cedar 库)也是 True —— 非环境/非文件/非 seek 问题,live 现场未复现根因。
+  - 加诊断:`vlibrary.make_thumb` 改捕捉 ffmpeg stderr + 异常到模块级 `_last_err`
+    (返回 None 时日志带上);`ffmpeg_available` 失败不永久缓存(5s 重试,晚十四已加)。
+  - 防无限重试:app 新增 `_thumb_fail` 集合(session),make_thumb 返回空则加入,
+    `_queue_thumbs` 过滤 → 按键/翻页重排不再反复刷日志;`_relink`(重扫)时清空。
+  - 注:日志显示「按 DOWN 每次都重排队列」(`_handle_lib_folder` 末尾无条件 _queue_thumbs),
+    失败项以前会无限重试;现在进黑名单后一次性过滤。
+- 验证:离屏模拟 A进组→设 page_no=3→B 回 root:level=ROOT/page_no=0/row_sel=2 ✓,
+  render 后 root 正常显示(v_root_fixed.png),page_no=5 也能 clamp ✓;黑名单过滤 ✓;
+  check_video.sh / check_video_miyoo.sh 均 VERDICT: PASS。
+- 已部署 H700+MIYOO;重打 3 个 zip(Updata 补一条)。待用户再测看 `_last_err` 日志。
+
+### 2026-12-21 晚十四(修订:获取缩略图进度只放视频库最外层,全库 X/Y 且会涨)
+
+- 用户 H700 实测反馈:① 进度应放在视频库最外层(分组页)顶部而不是目录页;
+  ② 数字一直 6/26 不更新。
+- 根因:上轮进度只加在 `_render_lib_folder`(目录页);且 `_queue_thumbs` 只排当页+下一页,
+  全库只有 6 张缓存 → have 恒 6、队列做完当页就停;用户进目录 2 秒(09:41:48→50)就按 B
+  退回,没等到第一张 ffmpeg 出图;回到最外层又没显示 → 看着“一直 6/26”。
+- 改(h700/miyoo):
+  - `_render_lib_root` 顶栏中间显示 `获取缩略图 have/n`(have=全库已有缩略图数,
+    n=全库视频数;同 right 字体 17/text_sub);条件 `busy>0 or _thumb_queue` 且 have<n。
+  - `_render_lib_folder` 的进度块删除(只放最外层)。
+  - `_queue_thumbs` 改成“全库缺图队列”:目录页时当前页+下一页优先,其余全库随后;
+    不再限制 level==FOLDER(以前 root 直接 return)。`_switch_page`→LIBRARY 等调用点
+    都会把全库缺图排上 → 后台持续生成、have 递增、全有/队列空后消失。
+- Android 同步:`renderLibRoot` 顶栏中间同款进度(root 时若未在生成则把全库缺图
+  塞 `thumbWanted` 驱动后台),`renderLibFolder` 去掉进度。
+- 验证(H700 离屏):root 顶栏 `获取缩略图 6/26`(queue=20/26缺图)✓;目录页无进度✓;
+  清任务标志后 root 文字消失✓。check_video.sh / check_video_miyoo.sh VERDICT: PASS。
+- 已部署 H700+MIYOO;Android 重编;3 zip 重打。
+
+### 2026-12-21 晚十三(视频库顶栏中间「获取缩略图 X/Y」进度,完就消失)
+
+- 用户要求:视频库获取缩略图时顶部中间显示「获取缩略图 X/Y」,完成后消失;
+  字体用右侧“共/个视频”那个。
+- 三端实现(不改队列/进度计数,渲染时直接算):
+  - H700/MIYOO `_render_lib_folder`:在 `_topbar(...)` 后,若
+    `rows and thumb开关 and (self._thumb_busy > 0 or self._thumb_queue)`
+    且 `have < len(rows)` → `ui.text_centered(w//2, 同 topbar y,
+    tr("获取缩略图 %d/%d", have, len(rows)), size=17, color=ui.text_sub)`; 
+    `have = sum(vl.has_thumb(v, THUMB_GEN_W, THUMB_GEN_H) for v in rows)`。
+    字体/颜色与 `_topbar` 的 right(17/text_sub)一致。
+  - Android `Widgets.kt topbar` 加 `center` 参数(尾部,默认 "")→
+    `textCentered(vw/2, y, center, 17, textSub)`;`LibraryPage.renderLibFolder`
+    算 center;`VideoLibrary` 新增 `hasThumb(v)` / `isWorking()`
+    (`working || pending非空`)。
+  - i18n:`"获取缩略图 %d/%d"` → EN `"Loading thumbnails %d/%d"`
+    (h700/miyoo i18n.py + android I18n.kt ANDROID_EN)。
+- 语义:X=当前目录已有缩略图数,Y=目录视频数(与右侧 N 个视频同量);
+  只在“有任务在跑且有缺图”时显示;任务做完(队列空/无在跑)就消失。
+- 验证:H700 离屏模拟(rows=26/have=6, _thumb_busy=1) `v_prog.png` 顶栏
+  中间 “获取缩略图 6/26”✓;`_thumb_busy=0,_thumb_queue=[]` 渲染 `v_prog2.png`
+  文字消失✓。check_video.sh / check_video_miyoo.sh 均 VERDICT: PASS。
+- 已部署 H700+MIYOO;Android release 重编(未在线未装);3 个 zip 重打。
+
+### 2026-12-21 晚十二(MIYOO 启动小窗黑框+播放圈:libmpv 未出帧给黑图;H700/MIYOO 待命态兜底)
+
+- 用户报 MIYOO 启动后小窗画面框黑(未按播放)。照片:画面黑+中央圆形播放圈 →
+  说明 `_loaded=True` 且暂停。真实启动链:`run()` 里 `if self.video and self.player:
+  ... self._play_current(play=False)`("开机不炸响") → `_loaded=True/_playing=False`;
+  进 `_render_windowed` → `_grab_frame` → `player.render_frame()`:
+  - MIYOO(libmpv):没帧时 `mpv_render_context_render` 输出**零缓冲(黑图)**,不是 None
+    → `frame` 黑图 → 不落缩略图分支,还画了播放圈 → 黑+圈(照片)。
+  - H700(TPlayer):`_on_vframe` 已过滤 pts<=0,无帧时 `render_frame` 返回 None
+    → 走缩略图顶住 ✓(照片左边正常)。
+- 修:
+  1. `miyoo/h700 core/vplayer.py`:`render_frame` 首帧未出时返回 None —— 用
+     `mpv_render_context_update(ctx)` 的 `MPV_RENDER_UPDATE_FRAME(=1)` 标志判帧;
+     `load()` 里重置 `_has_frame=False`,出过首帧后不再查。实测(MIYOO):
+     play=True 首帧 0.66s;`load(play=False)` 后立刻 render=None(不再黑图);
+     暂停(play=False)下 mpv 不出帧(5s内 NO FRAME)→ 启动待命一直显示缩略图 ✓。
+  2. `h700/miyoo ui/app.py`:
+     - `render_player`: 空态页只在 `video is None`;全屏分支要 `_fullscreen and _loaded`。
+     - `_render_windowed`: 无帧时用缩略图;缩略图也没生成 → `_request_thumb`
+       (miyoo 新增/h700 改插队首 insert(0))+ 居中 film 占位图标。
+     - `enter_fullscreen`: `not _loaded` 时先 `_play_current(play=True)`(真实启动
+       loaded 已 True 不走这分支,安全兜底)。
+  3. MIYOO `vlibrary` 缩略图 worker 等帧循环:render_frame 返回 None 时继续等(别 break)。
+- 验证:MIYOO 实测;离屏模拟待命截图(h700_verify/v_standby.png、v_standby_miyoo.png);
+  check_video.sh / check_video_miyoo.sh 均 VERDICT: PASS。
+- 已重打 3 个 zip、部署 H700+MIYOO;Android 未改。
+
+### 2026-12-21 晚十一(缩略图生成提速:H700/MIYOO 并发+预取;MIYOO keyframes)
+
+- 用户报"视频多了生成缩略图很慢"。实测(删缓存单张):H700(ffmpeg) 1.18~2.74s/张;
+  MIYOO(libmpv) 0.96~1.66s/张;一页 6 张要 6~16s。
+  H700 ffmpeg 参数实测:`-an -sn -dn` 无变化、`-threads 1` 反而慢(1.88→2.33s)、
+  `-ss 0.5` 略快(0.87 vs 0.97)——大头是读片+解码+进程启动,不是参数。
+- 改动(h700/miyoo `ui/app.py` 同改):
+  - `_maybe_thumbs`: 并发从 1(布尔 busy) 改 2(`_thumb_busy` 计数)。
+    H700 实测 4 张串行 4.01s → 2 路并发 2.59s(≈1.55×)。
+  - `_queue_thumbs`: 队列 = 当前页 + 下一页(预取);以前只当前页,翻页重新等。
+  - 已缓存判断 `vl.load_thumb(...)` → `vl.has_thumb(...)`(只 stat,不读图解码)。
+  - 新增 `vlibrary.has_thumb(video,w,h)`。
+  - `vlibrary._save_json` 加 `_json_lock`(2 并发抽帧会同时回填时长,防 tmp+replace 写坏)。
+- MIYOO `vlibrary._thumb_worker_loop`:
+  - 原来 load(start_at=dur*0.2) 走一次 exact seek,循环里又 seek_to(target) 再来一次
+    exact;改 `load(start_at=None)` + `_cmd("seek", target, "absolute", "keyframes")`;
+    等 pos 条件改 `pos>0.5 and abs(pos-target)<=15`(关键帧落点可能离目标几秒)。
+  - 实测单张 0.90→0.84s(第二张)，第一张 1.97s(worker 冷启),提升不大但不再做两次
+    exact seek。
+- Android `VideoLibrary.grabFrame`: `OPTION_CLOSEST`→`OPTION_CLOSEST_SYNC`(关键帧);
+  RG Rotate 本轮不在线未装(见 device-android.md 晚十一)。
+- 已重打 3 个 zip(Android 27.06 / H700 3.13 / MIYOO 39.12MB)、部署 H700+MIYOO;
+  Updata v0.3.3 补了"缩略图生成提速""LOGO 圆角"两条。
+- （追加）硬解抽帧尝试:MIYOO worker 的 `hwdec="no"` → `"auto"`(=rkmpp-copy) 实测
+  1.49/0.88/0.78s vs 软解 0.90/0.84s —— 几乎无提升(瓶颈是 mpv 打开文件/seek/出帧的
+  固定开销,不是解码);保留 auto(单帧硬解失败 mpv 自动回退软解)。
+  H700 硬解 = TPlayer:虽 `TPlayerPlayer` 有 render_frame(返回 NV21) + `_disable_disp_layer`,
+  但需自写 CPU NV21→RGB(stride 对齐)、同进程 TPlayer 实例/声卡冲突、且
+  `_disable_disp_layer` 改写 disp 层指针与刚发生的黑屏事件同族风险 → **不做**,
+  保持 ffmpeg+并发 2。
+
+### 2026-12-21 晚十(H700 黑屏排查:TPlayer 硬解后 DE 坏;三端 logo/预览图改圆角矩形)
+
+**H700 黑屏(用户重启前抓的现场)**:
+- 现象:屏黑;进程里 loadapp→dmenu_ln→dmenu.bin 都在(dmenu.bin 待机也 60~98% CPU,
+  不算异常)。
+- 关键证据:`dmesg` 刷屏 `L2 PageTable Invalid / 0xfe100000 is not mapped /
+  DE invalid address 0xfe100000,0xfe101000`(200+ 条);`/tmp/mu_video.log`(stdout)
+  末尾是 TPlayer 硬解输出(`video decoded 852×480`、`awplayer picNode is full`、
+  断在 `fbm.c FbmReturnPicture`);残留 `.power_key=3196`、系统里残留
+  `systemd-inhibit --who=MuMuVideo sleep infinity`(父 PID 1 = app 没走清理)。
+- 时间线:08:38 用户启动 app → 08:40 播 `1-为啥你爷爷奶奶可以生七八个.mp4`(TPlayer 硬解)
+  → 08:42:36 heartbeat 全屏 play=1 fps=33.7 → 之后**无退出日志无按键直接消失**
+  → dmenu 回来 → ~08:46:51 起 dmesg 刷 DE invalid → 黑屏。
+- 结论:**与部署无关**(deploy_video.sh 只拷文件;check_video.sh 全程 OFFSCREEN 不建 SDL
+  不碰显示)。是 TPlayer 硬解播放后 App 非正常结束(静默被杀/崩溃),显示引擎(DE)
+  还引用已释放的(cedar)内存 → dmenu 也画不出。与历史「SDL 全屏被强退会黑屏 /
+  TPlayer 硬件层」同族、尚未根治;**只能重启恢复**。
+- 以后排查口诀:先 `dmesg | grep -c 'DE invalid'`(>0 = 显示引擎已坏,直接重启);
+  再看 `/userdata/mu_video/log/mu_video.log` 有无正常退出行。用户自己重启后恢复
+  (uptime 37s、dmenu 在、DE invalid 0)。
+
+**logo/预览图改圆角矩形**(用户要求;半径 18%):
+- `h700/logo.png` / `miyoo/logo.png` 1024 RGBA 圆角 18%(透明角,890758B);
+  `Dev/tools/imgs/MuMuVideo.png` 128、`miyoo/icon.png` 72 同样改圆角 RGBA
+  (全从 `Dev/tools/MUMUVIDEO.png` 方图源缩+圆角 mask)。
+- `h700/miyoo ui/app.py`:`_logo_img` 改 `.convert("RGBA")` 并去掉 `_rounded(14%)`
+  (图自带圆角,否则把角填成页面 bg 色);关于页 `paste(logo, pos, logo)` 带 alpha;
+  `_splash_logo` 的 `putalpha(mask)` → `putalpha(ImageChops.multiply(srcA, mask))`
+  (源已带透明角,直接覆盖会把透明角填实)。
+- 验证:H700 离屏渲染(`Dev/_scratch/redline/h700_verify/v_splash.png`/`v_about.png`)
+  启动页圆角矩形 logo 透出红渐变+2px 黑边;关于页 logo 圆角透出卡片底 ✓。
+- 已重打三个 zip(Android 27.06MB / H700 3.13MB / MIYOO 39.12MB)、部署 H700+MIYOO、
+  md5 对本地一致;Android 不在线未装(APK 已进 zip)。
+- ⚠ 部署后**未跑 check_video.sh**(避嫌)。
+
+### 2026-12-21 晚九(0.3.3 + 2px 黑边部署到 H700 / MIYOO,自检 PASS)
+
+- 用户接入:H700 ssh `192.168.0.119`(ANBERNIC)、MIYOO adb `7ba545be793bd641`。
+- `deploy_video.ps1`(H700):VERSION=0.3.3、图标已更新(21226 bytes);
+  `deploy_video_miyoo.ps1`(MIYOO,40.4MB bundle 重新传):VERSION=0.3.3、新 icon/logo。
+  md5 核对设备端 icon.png / logo.png / Imgs/MuMuVideo.png 与本地一致。
+- 自检:`check_video.sh`(H700)→ VERDICT: PASS;`check_video_miyoo.sh`(MIYOO:
+  adb push /tmp/check_miyoo.sh + `tr -d '\r'` 后 `sh`)→ VERDICT: PASS。
+- 坑:`put.ps1` 的 `-Destination` 必须传目录(`/tmp`),传 `/tmp/check_video.sh`
+  会 scp 报 "No such file or directory"。
+- 至此三端(Android / H700 / MIYOO) v0.3.3(新图标 + 2px 启动页黑边)均已部署。
+
+### 2026-12-21 晚八(启动页四周收 2px 黑边 —— 用户定稿)
+
+- 用户提议启动页红渐变四周画黑边,1px 试做后定 **2px**。安卓 `renderSplash` 按物理
+  像素贴边画四条 Color.BLACK(见 device-android.md);H700/MIYOO 同步:
+  `render_splash` 在 paste 背景后加 `ui.rect([0, 0, w - 1, h - 1], outline="#000000", width=2)`。
+- 三个 zip 已按 2px 版重打(H700/MIYOO zip 内 app.py 含 width=2 已校验,Updata 补了
+  黑边条目);H700/MIYOO 未部署。
+
+### 2026-12-21 晚七(新图标三端上线 + 版本 0.3.3)
+
+- 用户给新图标源图 `Dev/tools/MUMUVIDEO.png`(1536² RGBA,alpha 全 255),三端换图标
+  并统一版本 0.3.3:`h700/logo.png`+`miyoo/logo.png` 256px(缩自源图)、
+  `Dev/tools/imgs/MuMuVideo.png` 128px(H700 启动器)、`miyoo/icon.png` 72px RGBA
+  (MIYOO 启动器);Android 由 `make_android_icon.py` 重生成(新增 drawable-nodpi/
+  ic_splash.png 512px 给启动页,见 device-android.md 第 11 节)。
+- 版本:三端 `VERSION=0.3.3`(H700/MIYOO config.py、安卓 Cfg.kt + build.gradle.kts
+  versionCode 34)、三 readme 首行、tools/README.md 版本表、Updata.txt 加 v0.3.3 条、
+  gh_release.ps1 tag=v0.3.3。
+- 重打 zip:`MuMuVideo-H700 v0.3.3.zip`(24 条 2.34MB,内含新 logo 与 Img 图标,
+  sha 与本地一致)/`MuMuVideo-MIYOO v0.3.3.zip`(20 条 38.33MB,内含新 icon/logo)
+  /Android v0.3.3(26.97MB,见 device-android.md)。Readme 首行与 Updata 均 v0.3.3。
+- ⚠ H700/MIYOO 本轮**未部署**(只改了本地文件 + py_compile + 打包);安卓已真机验。
+  三个 zip 未提交、未推 GitHub。
+
+### 2026-12-21 晚六(安卓红线问题连带:H700/MIYOO 移植健壮性加固)
+
+- 起因:安卓用户报"全屏右边一条红线"(虚拟宽高 round 反推少 1px 露出窗口底色
+  mu_bg 红,详见 device-android.md 4.2);用户提出 H700/MIYOO 以后也可能移植
+  到其他设备,一并检查。
+- 检查结论(H700/MIYOO 画布直接用物理像素 config.SCREEN_W/H,没安卓那条
+  "虚拟像素再乘回 scale"的取整链,不会出同类 1px 露底):
+  - `_present()` 先 `RenderClear(0,0,0)` → 底色本就是黑(漏缝也只会黑)。
+  - MIYOO 视频是 PIL 贴进同一张画布、整图一次拉伸 → 无视频/UI 错位。
+  - 修了 2 处移植隐患:
+    1. `h700/ui/graphic.py` `_present()`:`opt_stretch=True`(默认)时 UI 纹理按
+       `ww×wh` 拉伸,而 `to_win()` 里视频层还用 `scale=1.0` → 窗口≠画布(未知
+       板型/手动选错分辨率)时视频与透明洞错位。改 `sx=ww/sw, sy=wh/sh`
+       (窗口=画布时 sx=sy=1,与旧行为一致)。
+    2. `h700/core/config.py` `detect_resolution()`:原来只查 BOARD_RES、未知板型
+       硬回 "720x480"。改为未知板型先读 fb 实测(优先
+       `/sys/class/graphics/fb0/modes` 形如 `U:720x480p-0`;兜底 `virtual_size`,
+       带 0.6~3.2 比例过滤防双缓冲把 y 报两倍)→ 再兜底 720x480。MIYOO 的
+       `detect_resolution` 同步换成同一套 `_fb_resolution()`(原来只读
+       virtual_size、无过滤)。
+- 移植 checklist(补充):分辨率不在 RESOLUTIONS/BOARD_RES 也能跑("自动识别"走
+  fb 实测;选错时 UI 拉伸铺满、H700 视频层已跟着拉伸)。注意布局常量(行高 50/62
+  等)是固定 px,高分辨率=字小/行多,与安卓"短边 480 虚拟像素"不是一套。
+- 验证:`py_compile` 三个改动文件通过;H700/MIYOO 未部署、无真机回归。
 
 ### 2026-12-21 晚五(v0.3.2 部署 H700/MIYOO;自检暴露缓存失效缺口)
 

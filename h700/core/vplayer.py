@@ -232,6 +232,7 @@ class LibmpvPlayer:
         self._seek_deadline = 0.0
         self._file_loaded = False
         self._loaded = False      # 是否已请求装载文件(空载时不白烧 render)
+        self._has_frame = False   # render API 已报过 FRAME 标志(首帧已出)
         self._paused = False      # 本地记录的暂停意图(不信 mpv 回读)
         self._events = []
         self.EV = dict(_FALLBACK_EVENTS)   # start() 里会用 client.h 解析值覆盖
@@ -364,6 +365,8 @@ class LibmpvPlayer:
         lib.mpv_render_context_create.argtypes = [c.POINTER(c.c_void_p), c.c_void_p,
                                                   c.POINTER(_RP)]
         lib.mpv_render_context_render.argtypes = [c.c_void_p, c.POINTER(_RP)]
+        lib.mpv_render_context_update.restype = c.c_uint64
+        lib.mpv_render_context_update.argtypes = [c.c_void_p]
         lib.mpv_render_context_free.argtypes = [c.c_void_p]
         lib.mpv_render_context_set_update_callback.argtypes = [c.c_void_p, c.c_void_p, c.c_void_p]
         # mpv_get_property_string 必须按 c_void_p 接,拿到的是裸指针;
@@ -512,6 +515,7 @@ class LibmpvPlayer:
         if not self.ok:
             return False
         self._file_loaded = False
+        self._has_frame = False
         self._events = []
         self._tracks_cache = None
         r = self._cmd("loadfile", path, "replace")
@@ -840,6 +844,16 @@ class LibmpvPlayer:
         if not self._loaded:
             # 空载时 render 只会白烧 CPU 并给出一帧无意义内容
             return None
+        # 首帧未出时不渲染:libmpv 此时给的是零缓冲(黑图),小窗会显示一块黑+播放圈。
+        # 用 render API 的 update 标志(MPV_RENDER_UPDATE_FRAME=1)判断有没有帧,
+        # 出过首帧后不再查(直接重绘当前帧)。
+        if not self._has_frame:
+            try:
+                if not (self.lib.mpv_render_context_update(self.ctx) & 1):
+                    return None
+            except Exception:
+                pass
+            self._has_frame = True
         rc = self.lib.mpv_render_context_render(self.ctx, self._rp)
         if rc < 0:
             return None

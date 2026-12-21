@@ -71,6 +71,8 @@ class MainActivity : ComponentActivity() {
         applyKeepScreen()
         maybeAskPermission()
         openFromIntent(intent)
+        // 重建(旋屏/折叠屏换屏)时启动页早已结束:直接恢复黑底,别再闪回红色
+        if (!app.splash) applyWindowBgBlack()
         setContent { Root(this, app) }
         // 播放器预热。LibVLC(ctx, args) + MediaPlayer(libVLC) 要 dlopen 那 45MB
         // 原生库并把输入/输出模块跑一遍(实测两三百 ms)。自从改成"启动不自动
@@ -110,6 +112,27 @@ class MainActivity : ComponentActivity() {
         app.rotateCb = { toggleOrientation() }
         app.autoOrientCb = { releaseOrientation() }
         app.exitCb = { finish() }
+        app.splashDoneCb = { applyWindowBgBlack() }
+    }
+
+    /**
+     * 启动页结束后把窗口底色从 mu_bg(红)换成黑。
+     *
+     * 红色只给“冷启动首帧 → 启动页渐变”做过渡(见 colors.xml);运行期窗口底色
+     * 应当是黑:万一画面层实际像素/绘制范围没盖满(取整、挖孔、旋屏过渡),
+     * 露出来的是黑而不是一条红线。
+     */
+    private var bgBlacked = false
+    private fun applyWindowBgBlack() {
+        if (bgBlacked) return
+        bgBlacked = true
+        try {
+            window.setBackgroundDrawable(
+                android.graphics.drawable.ColorDrawable(0xFF05060A.toInt()))
+        } catch (e: Exception) {
+            bgBlacked = false
+            Log.error("切换窗口底色失败", e)
+        }
     }
 
     /**

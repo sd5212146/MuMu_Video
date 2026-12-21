@@ -27,6 +27,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.videolan.libvlc.util.VLCVideoLayout
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 
 /**
  * 宿主层:视频 SurfaceView + 自绘 UI 画布 + 触摸手势。
@@ -52,16 +54,40 @@ fun PlayerSurface(app: AppState) {
     val b = app.box
     val s = app.m.scale
     val rot = app.rot90
-    // 逻辑像素尺寸(box 是逻辑坐标下的;全屏自转时 box 也按转置后的度量算)
-    val wp = (b.w * s).coerceAtLeast(0f)
-    val hp = (b.h * s).coerceAtLeast(0f)
+    // 画面层的像素矩形。
+    // ⚠ 不能直接拿 box * scale 当尺寸:虚拟宽高是 round(physPx / scale) 反推的,
+    //   乘回去会差零点几像素(例 720x720@480dpi:extra 1.08 → scale 1.62、vw 444,
+    //   444*1.62=719.28 → Compose roundToPx 取 719,比屏幕少 1px)。全屏时 Canvas
+    //   不铺底(透明洞透视频),缺的这 1px 就露出窗口底色 mu_bg(红)——真机表现
+    //   为屏幕右边一条贯穿全高的红线。
+    //   全屏直接用画布真实像素铺满;小窗按像素向外取整(多出的部分被 Canvas 的
+    //   不透明背景盖住,不会露缝)。
+    val fw = if (rot) app.physH else app.physW
+    val fh = if (rot) app.physW else app.physH
+    val wp: Float
+    val hp: Float
+    val px: Float
+    val py: Float
+    if (b.fullscreen && fw > 0 && fh > 0) {
+        wp = fw.toFloat()
+        hp = fh.toFloat()
+        px = if (rot) (app.physW - wp) / 2f else 0f
+        py = if (rot) (app.physH - hp) / 2f else 0f
+    } else {
+        val x0 = floor(b.x * s)
+        val y0 = floor(b.y * s)
+        wp = (ceil((b.x + b.w) * s) - x0).coerceAtLeast(0f)
+        hp = (ceil((b.y + b.h) * s) - y0).coerceAtLeast(0f)
+        px = x0
+        py = y0
+    }
     // 应用内旋转:视图按逻辑尺寸建,再绕自身中心转 90°;摆位让旋转后的
     // 包围盒恰好铺满整个物理窗口。SurfaceView 的 surface 不跟 View 转,
     // 所以自转时画面层已换成 TextureView(见 AppState.setRot90)。
     val wDp = wp / dens
     val hDp = hp / dens
-    val xDp = (if (rot) (app.physW - wp) / 2f else b.x * s) / dens
-    val yDp = (if (rot) (app.physH - hp) / 2f else b.y * s) / dens
+    val xDp = px / dens
+    val yDp = py / dens
     AndroidView(
         factory = {
             // 显式绑定:AndroidView.update 不能被依赖(Root 不每帧重组后它可能不跑)

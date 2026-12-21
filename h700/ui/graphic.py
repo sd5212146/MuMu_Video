@@ -268,14 +268,20 @@ class UserInterface:
         ww, wh = ww.value, wh.value
         if not self.opt_stretch:
             scale = min(ww / self.screen_width, wh / self.screen_height)
+            sx = sy = scale
             dw, dh = int(self.screen_width * scale), int(self.screen_height * scale)
             offx, offy = (ww - dw) // 2, (wh - dh) // 2
         else:
-            scale, dw, dh, offx, offy = 1.0, ww, wh, 0, 0
+            # 拉伸铺满:UI 纹理下面会被 RenderCopy 从画布尺寸拉成 ww×wh,
+            # 视频层(box)必须按同一比例缩放 —— 窗口≠画布(板型没登记/分辨率
+            # 选错)时旧写法 scale=1 会让画面与 UI 的透明洞错位。
+            sx = ww / self.screen_width
+            sy = wh / self.screen_height
+            dw, dh, offx, offy = ww, wh, 0, 0
 
         def to_win(x, y, w, h):
-            return sdl2.SDL_Rect(offx + int(x * scale), offy + int(y * scale),
-                                 max(1, int(w * scale)), max(1, int(h * scale)))
+            return sdl2.SDL_Rect(offx + int(x * sx), offy + int(y * sy),
+                                 max(1, int(w * sx)), max(1, int(h * sy)))
 
         sdl2.SDL_SetRenderDrawColor(self.renderer, 0, 0, 0, 255)
         sdl2.SDL_RenderClear(self.renderer)

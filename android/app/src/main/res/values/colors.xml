@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 首帧底色 = 启动页渐变的中段红,冷启动从这帧自然过渡到启动页 -->
+    <!-- 首帧底色 = 启动页渐变的中段红,冷启动从这帧自然过渡到启动页。
+         启动页结束后 MainActivity 会把窗口底色换成黑(mu_black):
+         运行期万一画面层没盖满(取整/挖孔),露出来是黑而不是一条红线 -->
     <color name="mu_bg">#FFB02A2A</color>
     <color name="mu_black">#FF05060A</color>
 </resources>

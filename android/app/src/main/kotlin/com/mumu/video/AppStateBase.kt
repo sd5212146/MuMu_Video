@@ -83,7 +83,13 @@ class AppState(val ctx: Context) {
     /** 冷启动时展示启动页(SPLASH_HOLD 秒后自动结束,任意键/触摸跳过)。 */
     var splash = true
     private var bootAt = 0.0
-    fun skipSplash() { splash = false }
+    /** 启动页结束(到点或被跳过)时通知一次:Activity 借此把窗口底色从红换成黑。 */
+    var splashDoneCb: (() -> Unit)? = null
+    fun skipSplash() {
+        if (!splash) return
+        splash = false
+        splashDoneCb?.invoke()
+    }
 
     private var splashLogoTried = false
     private var splashLogoBmp: Bitmap? = null
@@ -92,9 +98,11 @@ class AppState(val ctx: Context) {
         if (!splashLogoTried) {
             splashLogoTried = true
             splashLogoBmp = try {
-                // 用 ic_brand 而不是 ic_launcher:后者在 API 26+ 会被
-                // mipmap-anydpi-v26 的自适应图标 XML 接管,decodeResource 返回 null
-                BitmapFactory.decodeResource(ctx.resources, R.mipmap.ic_brand)
+                // 用 drawable-nodpi 的 512px 大图:启动页要画 200 虚拟像素,
+                // 按 dpi 分桶的 ic_brand 在低密度屏上只有 72px(hdpi),放大就糊。
+                // 不用 ic_launcher:它在 API 26+ 会被 mipmap-anydpi-v26 的
+                // 自适应图标 XML 接管,decodeResource 返回 null。
+                BitmapFactory.decodeResource(ctx.resources, R.drawable.ic_splash)
             } catch (e: Exception) {
                 null
             }
@@ -1208,7 +1216,10 @@ class AppState(val ctx: Context) {
         lastFrameNanos = nanos
         fpsCount++
         val t = now()
-        if (splash && t - bootAt >= SPLASH_HOLD) splash = false
+        if (splash && t - bootAt >= SPLASH_HOLD) {
+            splash = false
+            splashDoneCb?.invoke()
+        }
         if (t - fpsT >= 1.0) {
             fps = (fpsCount / (t - fpsT)).toFloat()
             fpsCount = 0
