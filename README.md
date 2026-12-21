@@ -2,7 +2,55 @@
 
 # MuMuVideo
 
-面向复古掌机 / 嵌入式 Linux 与 Android 的本地视频播放器，三端统一版本 **0.3.1**。
+面向复古掌机 / 嵌入式 Linux 与 Android 的本地视频播放器，三端统一版本 **0.3.3**。
+
+## 📥 下载（最新版 v0.3.3）
+
+👉 **[Releases 页面](https://github.com/sd5212146/MuMu_Video/releases/tag/v0.3.3)** —— 点进去在页面底部 **Assets** 里下载对应机型的压缩包
+
+| 你的设备 | 点击下载 | 大小 |
+| --- | --- | --- |
+| 安卓掌机 / 手机（能自己装 APK 的） | [MuMuVideo-Android v0.3.3.zip](https://github.com/sd5212146/MuMu_Video/releases/download/v0.3.3/MuMuVideo-Android.v0.3.3.zip) | 27 MB |
+| ANBERNIC RG34XX / 34XXSP（即 H700，720×480） | [MuMuVideo-H700 v0.3.3.zip](https://github.com/sd5212146/MuMu_Video/releases/download/v0.3.3/MuMuVideo-H700.v0.3.3.zip) | 3 MB |
+| MIYOO Flip 355（翻盖，640×480） | [MuMuVideo-MIYOO v0.3.3.zip](https://github.com/sd5212146/MuMu_Video/releases/download/v0.3.3/MuMuVideo-MIYOO.v0.3.3.zip) | 39 MB |
+
+不确定自己是哪台？能装 APK 的就是安卓；开机后屏幕 720×480、机身是 ANBERNIC 的就是 H700；640×480 的翻盖机就是 MIYOO。
+
+### 三分钟装好（照这个顺序做就行）
+
+**安卓**
+
+1. 下载并解压 `MuMuVideo-Android v0.3.3.zip`，得到 `MuMuVideo.apk`
+2. 把 apk 传到设备上（TF 卡、数据线、浏览器下载都行），点开安装；提示“未知来源 / 外部来源应用”时允许本次安装
+3. 首次打开会请求“所有文件访问权限”，点允许（不给就扫不到视频）
+4. 把视频放进设备存储的 `Video` 或 `Movies` 文件夹，打开软件就能看到
+
+**H700（ANBERNIC RG34XX 系列）**
+
+1. 关机取出 TF 卡，用读卡器插到电脑
+2. 解压 `MuMuVideo-H700 v0.3.3.zip` 到卡上的 `Roms/APPS/` 目录（解压后得到 `mu_video/` 程序目录与同名启动入口）
+3. 卡插回机器开机，在启动器的应用列表里就能看到 MuMuVideo
+4. 视频放在卡上的 `Video` 或 `Movies` 目录
+
+**MIYOO Flip 355**
+
+1. 解压 `MuMuVideo-MIYOO v0.3.3.zip` 到 TF 卡的 `App/` 目录（得到 `App/MuMuVideo/`）
+2. 按机器现有的“添加应用”方式指向里面的 `launch.sh` 启动
+3. 视频放在卡上的 `video` / `Video` 目录
+
+> 观看进度、收藏和设置都保存在设备上，覆盖或卸载程序不会丢。
+> 每个压缩包里都有 `Readme.txt`（按键表与常见问题）和 `Updata.txt`（完整更新日志）。
+> 下载慢或失败：GitHub 在国内可能需要代理（挂上 VPN 再试，或到 [Releases 页面](https://github.com/sd5212146/MuMu_Video/releases) 重新点一次）。
+
+## 🆕 v0.3.3 更新了什么
+
+- 全新图标与圆角 LOGO（三端同步），三端版本号统一为 0.3.3
+- 缩略图生成明显变快：后台 2 路并发 + 预取下一页 + 改用关键帧取帧
+- 视频库顶部会显示「获取缩略图 X/Y」进度，生成完自动消失
+- 修复一批问题：H700 实机缩略图整批生成失败、缩略图生成完仍显示无图、视频库翻页返回后白屏、安卓高分屏全屏右边缘红线
+- 完整日志见 [`Updata.txt`](Dev/tools/Updata.txt) 或 [Releases 列表](https://github.com/sd5212146/MuMu_Video/releases)
+
+---
 
 同一个 UI 思路（视频库 → 小窗预览 → 全屏播放 → 设置）在三台设备上各写一份实现，
 针对各自的解码能力分别适配，而不是套一个跨平台框架。
@@ -138,7 +186,33 @@ Copyright © 2026 MuMu SD
 
 <p align="center"><a href="#chinese">中文</a> | <b>English</b></p>
 
-A local video player for retro handhelds / embedded Linux and Android — unified version **0.3.1** across all three platforms.
+A local video player for retro handhelds / embedded Linux and Android — unified version **0.3.3** across all three platforms.
+
+## 📥 Download (latest v0.3.3)
+
+👉 **[Releases page](https://github.com/sd5212146/MuMu_Video/releases/tag/v0.3.3)** — grab the archive for your device under **Assets** at the bottom.
+
+| Your device | Download | Size |
+| --- | --- | --- |
+| Android handheld / phone (anything that installs APKs) | [MuMuVideo-Android v0.3.3.zip](https://github.com/sd5212146/MuMu_Video/releases/download/v0.3.3/MuMuVideo-Android.v0.3.3.zip) | 27 MB |
+| ANBERNIC RG34XX / 34XXSP (a.k.a. H700, 720×480) | [MuMuVideo-H700 v0.3.3.zip](https://github.com/sd5212146/MuMu_Video/releases/download/v0.3.3/MuMuVideo-H700.v0.3.3.zip) | 3 MB |
+| MIYOO Flip 355 (clamshell, 640×480) | [MuMuVideo-MIYOO v0.3.3.zip](https://github.com/sd5212146/MuMu_Video/releases/download/v0.3.3/MuMuVideo-MIYOO.v0.3.3.zip) | 39 MB |
+
+### Install in three minutes
+
+- **Android**: unzip the archive, copy `MuMuVideo.apk` to the device and install it (allow "unknown sources" when prompted), grant all-files access on first launch, then put videos into `Video` / `Movies`.
+- **H700**: unzip into `Roms/APPS/` on the TF card (you get `mu_video/` plus its launcher entry), put videos into `Video` / `Movies`.
+- **MIYOO Flip 355**: unzip into `App/` on the TF card (you get `App/MuMuVideo/`), launch via `launch.sh`, put videos into `video` / `Video`.
+
+> Watch history, favorites and settings live on the device — replacing or removing the app does not lose them.
+> Every archive contains `Readme.txt` (buttons and FAQ) and `Updata.txt` (full changelog).
+
+### What's new in v0.3.3
+
+- New app icon and rounded-corner logo on all three platforms, versions unified to 0.3.3
+- Much faster thumbnail generation (2 concurrent workers, next-page prefetch, keyframe seeking) with a "Loading thumbnails X/Y" progress line in the library
+- Fixes: batch thumbnail failure on the real H700, thumbnails not appearing after generation, white screen after paging back in the library, red line on the right edge when fullscreen on high-DPI Android
+- Full changelog: [`Updata.txt`](Dev/tools/Updata.txt) or the [Releases list](https://github.com/sd5212146/MuMu_Video/releases)
 
 The same UI idea (video library → preview window → fullscreen playback → settings) is implemented separately on each device, adapted to each platform's decoding capabilities rather than wrapped in a cross-platform framework.
 
