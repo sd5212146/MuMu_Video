@@ -520,7 +520,9 @@ normalization)。旧版 `make_android_icon.py` 刻意把四角做成真透明,�
   `MuMuVideo-Android v0.3.3a.zip` 27.13MB(3 条,APK sha256 == `app-release.apk`)。
   APK 本体 53.7MB(arm64 单 ABI、`useLegacyPackaging=false` 所以 .so 存不压缩,
   进 zip 后压到 ~27MB —— 正常,不是回归)。
-- ⚠ 本轮未装机验证(安卓真机不在线,adb 只挂着 MIYOO),未提交、未推 GitHub。
+- 已随 `53af4d0` push 并发布到 GitHub Release `v0.3.3a`(三个 zip 已上传,包内
+  APK 名 `MuMuVideo-Android.v0.3.3a.apk` —— GitHub 会把资产名里的空格转成点)。
+- ⚠ 本轮未装机验证(安卓真机不在线,adb 只挂着 MIYOO)。
   H700/MIYOO 侧改动见 `video-h700.md` 同日记事。
 
 ### 2026-12-20 建立安卓移植线

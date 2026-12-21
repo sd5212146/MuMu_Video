@@ -629,8 +629,12 @@ libmpv.tar.gz 三个自举包)。出包后跑 `Dev/_scratch/build/verify_video_z
   Readme 首行 v0.3.3a / Updata 在包根 / 包内 logo、icon、config.py 与本地 sha256 一致):
   `MuMuVideo-H700 v0.3.3a.zip`(24 条 3.41MB)、`MuMuVideo-MIYOO v0.3.3a.zip`(20 条 39.40MB)、
   `MuMuVideo-Android v0.3.3a.zip`(3 条 27.13MB,内含 APK sha == `app-release.apk`)。
-- ⚠ 本轮**未部署**到 H700/MIYOO(只换图 + 改版本号),未提交、未推 GitHub;
-  根 README 的 v0.3.3a 直链要等 `gh_release.ps1` 发布后才生效。安卓真机未在线
+- 已提交 `53af4d0` 并 push 到 origin/main;`gh_release.ps1` 发布 tag `v0.3.3a`
+  (release id 491035619),三个 zip 全部上传成功,`git fetch --tags` 已补本地 tag;
+  回下 H700 包与本地 SHA256 一致(直链可用)。`Dev/tools/1 (8).png` 原始下载图
+  加进 `.gitignore` 不入库,`make_logo.py` 改成没有它时回退用已入库的
+  `MUMUVIDEO.png` 当方图源(仓库克隆后仍可重跑)。
+- ⚠ 本轮**未部署**到 H700/MIYOO(只换图 + 改版本号);安卓真机未在线
   (当时 adb 只挂着 MIYOO `7ba545be793bd641`),APK 未装机验证。
 
 ### 2026-12-21 晚十七(缩略图生成完但 load_thumb 不刷新:负缓存 None)
