@@ -47,6 +47,9 @@
 - 三端换用新版高清 LOGO（红渐变圆角底 + 白色 MuMu 播放标），启动页 / 关于页 / 桌面图标同步
 - H700 与 MIYOO 的启动器预览图一并更新
 - 安卓压缩包内的 APK 改名为 `MuMuVideo-Android v0.3.3a.apk`
+- 安卓应用显示名改为 MuMu Video（中间加空格）
+- 安卓修了同一 APK 在不同启动器上图标大小不一致，并新增「设置 - 界面设置 - 桌面图标」三选一（大图形 / 小图形 / 整图）
+- 安卓关于页顶部改成真 LOGO
 - 三端版本号统一为 0.3.3a
 
 ## 🆕 v0.3.3 更新了什么
@@ -219,6 +222,9 @@ A local video player for retro handhelds / embedded Linux and Android — unifie
 - New high-resolution logo on all three platforms (red gradient rounded tile + white MuMu play mark), splash / about / launcher icons all in sync
 - H700 and MIYOO launcher preview images refreshed
 - The APK inside the Android archive is now named `MuMuVideo-Android v0.3.3a.apk`
+- The Android app is now labelled "MuMu Video" (with a space)
+- Android: fixed the launcher icon rendering differently on different launchers, and added a Settings - UI - Home Icon choice (large mark / small mark / full logo)
+- Android: the About page now shows the real logo at the top
 - Version unified to 0.3.3a across all three platforms
 
 ### What's new in v0.3.3
