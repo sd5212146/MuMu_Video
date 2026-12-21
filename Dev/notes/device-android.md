@@ -1198,4 +1198,9 @@ wmv/rmvb、`hwdec=no` 仍未验。
     会回到清单默认)。i18n 条目进 `I18n.kt` 的 `ANDROID_EN`(安卓特有,不动 h700 表)。
 - 已重编 release(51.5MB) + `adb install -r`;`pm dump` 能看到三个 alias 都注册了
   MAIN/LAUNCHER,monkey 拉起后 `mCurrentFocus=.../.LauncherIconFill` ✓。其余由用户测。
-- ⚠ 未提交、未推 GitHub、未重打发布 zip(用户要求本轮只装机验证)。
+- 发布:已提交并推 origin/main(`2c93cff` 代码 + `52599fe` README);tag `v0.3.3a`
+  **已 force-move** 到 `2c93cff`(上一轮遗留的“Source code 归档不含修复”因此消掉);
+  `make_release_android.ps1` 重打安卓包 27.36MB,`gh_release.ps1` 的 `$assetGlob` 改指
+  安卓包后重跑 → 旧附件已替换(API 核对:Android 27.36 / H700 3.70 / MIYOO 39.40 MB,
+  后两个未动),release 标题与正文(`Dev/_scratch/release_body.md`)一并同步。
+  H700 / MIYOO 本轮无改动 → 未重部署、未重打包。
