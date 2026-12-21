@@ -12,7 +12,7 @@ import java.io.File
  * 布局仍然全部按虚拟宽高相对计算 —— 基准高度固定 480,和母体同源。
  */
 object Cfg {
-    const val APP_NAME = "MuMuVideo"
+    const val APP_NAME = "MuMu Video"   // 显示名(启动页/关于页);包名、APK 文件名仍无空格
 
     /** 版本号：0.3.3a（三端统一）。 */
     const val VERSION = "0.3.3a"
@@ -67,6 +67,9 @@ object Cfg {
     val PAD_LAYOUTS = listOf("自动", "Xbox", "Switch")
     val VIEW_NAMES = listOf("列表", "宫格")
 
+    /** 桌面图标样式(对应 AndroidManifest 里的三个 activity-alias,见 IconStyle.kt)。 */
+    val ICON_STYLE_NAMES = listOf("大图形", "小图形", "整图")
+
     /** 替代母体"屏幕比例"的那一档:掌机屏幕物理尺寸/dpi 差异大,给个手动缩放。 */
     val SCALE_MODES = listOf("auto", "small", "normal", "large")
     val SCALE_NAMES = listOf("自动", "紧凑", "标准", "宽松")
@@ -99,6 +102,7 @@ object Cfg {
         "hide_progress" to false,
         "show_fps" to false,
         "pad_layout" to 2,
+        "icon_style" to 0,
     )
 
     // ---- 运行时目录(init() 之后才有值) ----

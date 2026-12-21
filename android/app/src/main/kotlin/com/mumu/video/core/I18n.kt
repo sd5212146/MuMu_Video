@@ -70,8 +70,16 @@ private val ANDROID_EN: Map<String, String> = mapOf(
         "Swap A/B and X/Y for Switch/NS gamepads",
     // 退出程序
     "退出程序？" to "Quit the app?",
-    "退出 MuMuVideo,回到桌面" to "Quit MuMuVideo and return to home",
+    "退出 MuMu Video,回到桌面" to "Quit MuMu Video and return to home",
     "确认退出" to "Quit now",
+    // 桌面图标样式
+    "桌面图标" to "Home Icon",
+    "各家启动器画法不同,挑一个在这台机器上好看的" to
+        "Launchers render icons differently; pick whichever looks best here",
+    "大图形" to "Large mark",
+    "小图形" to "Small mark",
+    "整图" to "Full logo",
+    "已切换桌面图标,回桌面看效果" to "Home icon changed; check your launcher",
     // 缩略图进度
     "获取缩略图 %d/%d" to "Loading thumbnails %d/%d",
 )

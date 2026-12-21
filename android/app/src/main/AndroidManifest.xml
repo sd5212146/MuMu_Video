@@ -26,7 +26,9 @@
         android:theme="@style/Theme.MuMu">
 
         <!-- 掌机横屏、手机竖屏都要支持:fullSensor 让系统按传感器自由旋转,
-             布局自己根据宽高比切换(竖屏有专用排版)。 -->
+             布局自己根据宽高比切换(竖屏有专用排版)。
+             注:桌面入口(MAIN/LAUNCHER)不挂在这里,而是挂在下面三个
+             activity-alias 上 —— 换桌面图标样式就是启用其中一个。 -->
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode|locale|layoutDirection"
@@ -34,10 +36,6 @@
             android:launchMode="singleTask"
             android:screenOrientation="fullSensor"
             android:windowSoftInputMode="stateAlwaysHidden">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
             <!-- 从文件管理器"用其他应用打开"直接进播放 -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -45,5 +43,49 @@
                 <data android:mimeType="video/*" />
             </intent-filter>
         </activity>
+
+        <!-- 桌面图标三选一(设置→界面设置→桌面图标)。
+             不同启动器对 adaptive 图标的缩放/遮罩不一样,同一套资源在
+             安卓 12/13 上观感差一截,所以把几种画法都烘进来让用户挑。
+             默认启用第一个;IconStyle.kt 按 settings.json 里的 icon_style 对齐。 -->
+        <activity-alias
+            android:name=".LauncherIconFill"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherIconCompact"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_style_compact"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_style_compact"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherIconFlat"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_style_flat"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_style_flat"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
     </application>
 </manifest>

@@ -433,9 +433,34 @@ normalization)。旧版 `make_android_icon.py` 刻意把四角做成真透明,�
 现在 `make_android_icon.py` 产三套:传统 `ic_launcher.png`(**整幅不透明**,
 安卓 8 以下与不吃 adaptive 的启动器兜底)、`ic_launcher_round.png`、以及
 `drawable-*/ic_launcher_{background,foreground}.png` + `mipmap-anydpi-v26/*.xml`。
-背景层 = 取 logo 四角做的红渐变满幅(不能直接缩 logo,那样白色图形会在背景
-里留残影,与前景叠成重影);前景层 = `white_mark()` 用 min(绿,蓝) 通道抠掉红底
-只留白色图形,缩到画布的 58%(安全区 66dp/108dp ≈ 61%,留余量防遮罩削边)。
+
+⚠ **两层要由 legacy 观感反推,不能各画各的**(2026-12-21 用户照片:同一 APK 在
+安卓 12 那台图形顶满、安卓 13 HiBy M300 上小一圈且底板发脏 —— 前者走 legacy
+整图,后者 Launcher3 走 adaptive)。启动器画 adaptive 时画布是 108dp 但**只露
+居中 72dp**(overscan = 1.5),外围 1/3 永远被遮罩裁掉;legacy 则是"整张图 = 可见
+区"。对齐公式:`zoom = overscan × (1 - 2×legacy留边) = 1.38` = 画布跨过的源图比例。
+- 背景层 = 源图**抠掉白色图形后拟合的渐变**(归一化卷积:分 16×16 格求非图形区
+  均色,再双三次铺回满幅),按 `zoom` 居中采样、边缘钳位。旧的 `corner_gradient`
+  只取四角做双线性,底板与 legacy 背景区 MAE≈30(左下发灰发脏)→ 现在 ≈3.9。
+  不能直接拿原图当背景:那样白色图形会在背景里留残影,与前景叠成重影。
+- 前景层 = 白色图形缩到画布的 `span/side/zoom ≈ 0.578`,落到 72dp 窗口正好是
+  legacy 那套 0.85 观感。旧的 `FG_FILL=0.58` 是拍脑袋值,合成出来只占可见区 0.68。
+- 抠图两个坑:① `mark.getbbox()` 会被 `MUMUVIDEO.png` 圆角补色留下的白点带偏
+  (包围盒从 0.787 撑到 0.895、中心下移 54px,图形因此被缩小)→ 要用"每行/列至少
+  2% 点数"的稳健包围盒;② 必须先按 18% 圆角 mask 把外面那圈排除,补角白点才不会进图。
+- 装机自检量法:截图量"圆环 bbox / 底板 bbox",legacy 基准 0.849,修前 0.678 → 修后 0.839。
+  探针脚本 `Dev/_scratch/probe/{icon_metrics2,icon_sim_cmp,icon_verify}.py`。
+
+⚠ **各家遮罩/缩放策略赌不完,所以桌面图标做成了可选项**(设置→界面设置→桌面图标:
+大图形 / 小图形 / 整图)。机制是 `MAIN/LAUNCHER` 入口不挂在 `MainActivity` 上,而是
+挂在三个 `activity-alias`(`LauncherIconFill/Compact/Flat`)上,各自 `android:icon` 指
+一套资源,`core/IconStyle.kt` 用 `setComponentEnabledSetting(..., DONT_KILL_APP)` 启用
+其中一个。改这块要记着:三个 alias 必须恰好有一个是启用的(否则桌面没入口),
+开机 `MainActivity.onCreate` 会按 `settings.icon_style` 对齐一次。
+资源侧 `make_android_icon.py` 的 `STYLES` 列了额外两套:`ic_style_compact`(adaptive 前景
+只占窗口 0.70,共用 `ic_launcher_background`)、`ic_style_flat`(只出 PNG、不出
+`mipmap-anydpi-v26` XML → 启动器当普通位图处理);两套都补了 `mipmap-*/<name>.png`
+做 API<26 兜底(minSdk 24)。
 
 ⚠ **启动页的 logo 不能用 `R.mipmap.ic_launcher`**:加了 anydpi-v26 之后
 `BitmapFactory.decodeResource` 对 adaptive XML 返回 null。
@@ -1132,3 +1157,45 @@ wmv/rmvb、`hwdec=no` 仍未验。
   H700/MIYOO 侧及验证见 video-h700.md 晚十三。
   （晚十四修订）用户要求只放视频库最外层：进度改到 `renderLibRoot`（全库 have/n），
   `renderLibFolder` 去掉；root 不在生成时把全库缺图塞 `thumbWanted` 驱动后台生成。
+
+### 2026-12-21 晚十三(安卓显示名改 "MuMu Video" + 两台机器图标不一致修好)
+
+- 用户两张照片:左边安卓 12 图标图形顶满、右边安卓 13 图形小一圈。用户明确表态
+  **喜欢左边那个** → 以 legacy 整图观感为基准把 adaptive 两层拉齐。
+- 测试机(本轮 adb 在线):HiBy **M300**,Android 13 / SDK 33,640×1280 @ 240dpi,
+  启动器 `com.android.launcher3/.uioverrides.QuickstepLauncher`(走 adaptive)。
+  左边那台安卓 12 未连 adb,只从照片判定它吃的是 legacy 整图。
+- 实测定位(截图量"圆环/底板"):Launcher3 渲染出 0.678,本地模拟 adaptive
+  (取中心 72/108) 0.677,legacy 整图 0.849 → 确认差异全在两层资源本身。
+- `Dev/tools/make_android_icon.py` 重写两层生成(推导与坑见第 11 节):新增
+  `rounded_mask / mark_coverage / robust_bbox / plate_fit / sample_zoom`,
+  删掉 `corner_gradient`、`white_mark`、`scaled_into`、`FG_FILL`;
+  legacy 三套 PNG 字节不变(git 里没 diff),只动 `drawable-*/ic_launcher_{background,foreground}.png`。
+- 改名(本轮用户要求**只改安卓**,H700/MIYOO 已回退):`res/values/strings.xml`
+  `app_name`、`Cfg.kt APP_NAME`、`I18n.kt` 退出文案 → "MuMu Video"。
+  包名 `com.mumu.video`、logcat tag `MuMuVideo`、APK/zip 文件名**不动**(技术标识,
+  且 `adb logcat -s MuMuVideo` 这类用法在工具脚本里已写死)。
+- 验证:`build_android.ps1 -Type release`(51.3MB) + `adb install -r` → 桌面截图
+  ring/plate 0.839(基准 0.849),启动页标题已是 "MuMu Video"。
+  对比图 `Dev/_scratch/probe/icon_a13_before_after.png`、
+  截图 `scr_a13_home.png`(改前)/`scr_a13_new.png`(改后)/`scr_a13_splash.png`。
+- ⚠ 副作用:640 宽四列下 Launcher3 会把标签截成 "MuMu Vi..."(有空格后更早截断),
+  启动器行为、应用侧无法干预。
+- 用户追加两项(并说“后续测试我来”):
+  ① **关于页顶部改成真 LOGO** —— `GuidePage.renderAbout` 原来画的是 `s.icon("film")`
+    占位图标,改成 `splashLogo()` + `s.fit(logo, cx-36, y0+22, cx+36, y0+94)`
+    (72 虚拟像素,与母体 `_about` 的 `paste(logo,(cx-36,y0+22))` 对齐),解码失败才退回占位图标。
+  ② **设置→界面设置→桌面图标** 三选一(大图形/小图形/整图),不再赌兼容。
+    实现:桌面入口 MAIN/LAUNCHER 从 `MainActivity` 移到三个 `activity-alias`
+    (`LauncherIconFill/Compact/Flat`,各自 `android:icon`),新文件
+    `core/IconStyle.kt` 用 `setComponentEnabledSetting(..., DONT_KILL_APP)` 启用一个禁用其余;
+    `isEnabled()` 先查有效状态(清单里 enabled=false 时系统返回 DEFAULT,不能直接比),
+    已是目标态就不调,避免桌面闪。
+    资源:`make_android_icon.py` 新增 `STYLES`,`ic_style_compact` = adaptive 前景缩到
+    窗口 0.70(共用 `ic_launcher_background`),`ic_style_flat` = 只出 PNG 不出 anydpi XML
+    (启动器当普通位图);两者都补了 `mipmap-*/<name>.png` 做 API<26 兜底(minSdk 24)。
+    开机 `MainActivity.onCreate` 调 `app.applyIconStyle()` 对齐一次(APK 升级后 alias
+    会回到清单默认)。i18n 条目进 `I18n.kt` 的 `ANDROID_EN`(安卓特有,不动 h700 表)。
+- 已重编 release(51.5MB) + `adb install -r`;`pm dump` 能看到三个 alias 都注册了
+  MAIN/LAUNCHER,monkey 拉起后 `mCurrentFocus=.../.LauncherIconFill` ✓。其余由用户测。
+- ⚠ 未提交、未推 GitHub、未重打发布 zip(用户要求本轮只装机验证)。

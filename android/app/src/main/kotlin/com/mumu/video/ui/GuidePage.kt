@@ -109,7 +109,11 @@ fun AppState.renderAbout(s: Skin) {
     s.rectR(x0, y0, x0 + bw, y0 + bh, 18f, pal.panel)
     s.rectR(x0, y0, x0 + bw, y0 + bh, 18f, outline = pal.tint(pal.fg, 0.12f), width = 2f)
     s.topBar(x0, y0, x0 + bw, y0 + bh, 18f, 8f, pal.accent)
-    s.icon(cx, y0 + 58f, "film", pal.accent, 34f)
+    // 顶部放真 LOGO(与母体 _about 一致:72 虚拟像素居中,透明角透出卡片底);
+    // 解码不出位图时才退回手绘占位图标
+    val logo = splashLogo()
+    if (logo != null) s.fit(logo, cx - 36f, y0 + 22f, cx + 36f, y0 + 94f)
+    else s.icon(cx, y0 + 58f, "film", pal.accent, 34f)
     s.textCentered(cx, y0 + 112f, "MuMu Video", 27f, pal.fg)
     s.textCentered(cx, y0 + 138f, I18n.tr("为掌机而生的本地视频播放器"), 14f, pal.textSub)
     val ver = "v%s".format(Cfg.VERSION)

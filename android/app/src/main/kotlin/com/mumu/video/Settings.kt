@@ -2,6 +2,7 @@ package com.mumu.video
 
 import com.mumu.video.core.Cfg
 import com.mumu.video.core.I18n
+import com.mumu.video.core.IconStyle
 import com.mumu.video.core.Log
 import com.mumu.video.core.Store
 import com.mumu.video.core.Themes
@@ -27,6 +28,9 @@ fun AppState.settingGroups(): List<Map<String, Any?>> = listOf(
                   "opts" to I18n.LANGS),
             mapOf("key" to "ui_scale", "label" to "界面缩放", "kind" to "cycle",
                   "opts" to Cfg.SCALE_NAMES, "desc" to "字和行高整体放大/缩小,立即生效"),
+            mapOf("key" to "icon_style", "label" to "桌面图标", "kind" to "cycle",
+                  "opts" to Cfg.ICON_STYLE_NAMES,
+                  "desc" to "各家启动器画法不同,挑一个在这台机器上好看的"),
             mapOf("key" to "hints", "label" to "按键提示", "kind" to "toggle",
                   "desc" to "顶部显示提示;关闭后该行显示时间/电量"),
             mapOf("key" to "show_fps", "label" to "显示帧率", "kind" to "toggle"),
@@ -104,7 +108,7 @@ fun AppState.optCurrent(r: Map<String, Any?>): Int {
     if (opts.isEmpty()) return 0
     return when (key) {
         "theme_idx", "lang_idx", "speed_idx", "sub_size", "sub_delay_idx",
-        "pad_layout", "sub_charset_idx" -> int(settings[key], 0).coerceIn(0, opts.size - 1)
+        "pad_layout", "sub_charset_idx", "icon_style" -> int(settings[key], 0).coerceIn(0, opts.size - 1)
         "aspect" -> Cfg.ASPECTS.indexOf(str(settings["aspect"], "keep")).coerceAtLeast(0)
         "hwdec" -> Cfg.HWDEC_MODES.indexOfFirst { it.first == str(settings["hwdec"], "auto") }
             .coerceAtLeast(0)
@@ -191,6 +195,11 @@ fun AppState.optPick(r: Map<String, Any?>, idx: Int) {
             toast("已切换扫描范围,去「扫描与缓存 → 重新扫描」")
         }
         "view_idx" -> set("view_idx", idx)
+        "icon_style" -> {
+            set("icon_style", idx)
+            applyIconStyle()
+            toast("已切换桌面图标,回桌面看效果")
+        }
     }
     onSettingChanged(key)
     setLevel = 1
@@ -241,6 +250,11 @@ fun AppState.onSettingChanged(key: String) {
         "thumb", "scan_idx" -> Log.log("设置 $key 已保存")
     }
     Store.saveSettings(settings)
+}
+
+/** 把设置里的桌面图标样式落回系统(启用对应 activity-alias)。 */
+fun AppState.applyIconStyle() {
+    IconStyle.apply(ctx, int(settings["icon_style"], 0))
 }
 
 fun AppState.doAction(key: String) {

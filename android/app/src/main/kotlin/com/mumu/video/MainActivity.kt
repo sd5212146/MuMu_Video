@@ -69,6 +69,9 @@ class MainActivity : ComponentActivity() {
         hideSystemBars()
         hookCallbacks()
         applyKeepScreen()
+        // 桌面图标样式:设置里的值是真相。APK 升级后 activity-alias 会回到清单
+        // 默认(第一个),这里对齐一次;已经是目标状态则是空操作,不会闪桌面。
+        app.applyIconStyle()
         maybeAskPermission()
         openFromIntent(intent)
         // 重建(旋屏/折叠屏换屏)时启动页早已结束:直接恢复黑底,别再闪回红色

@@ -8,6 +8,7 @@
 | --- | --- | --- |
 | 视频播放器(H700) | `Dev/notes/video-h700.md` | **顶部 §9.0 = 硬解未来工作交接(TPlayer 方向,新会话先读)**;另含架构与性能实测、播放页模式机/按键/焦点机、主题、分页游标、坑 27-49、logo、发布、会话记录 |
 | 视频播放器(MIYOO) | `Dev/notes/video-miyoo.md` | 移植落地:探测事实、libmpv 卡点、既定移植路线 |
+| 视频播放器(安卓) | `Dev/notes/device-android.md` | 工程与构建链、渲染四坑、虚拟像素、libVLC 用法、手柄、存储权限、**启动图标两层为何要按可见窗口反推(§11)**、会话记录 |
 | H700 这台机器 | `Dev/notes/device-h700.md` | SSH 接入、设备端路径、盒盖/待机机制、通用远程工具脚本、H700 背光控制 |
 | MIYOO 这台机器 | `Dev/notes/device-miyoo.md` | 设备信息、运行环境、与 H700 差异、盒盖/背光/keymon、adb 工具 |
 | 推代码到 GitHub | `Dev/tools/github-push.md` | 通用流程(不限本项目):体检、`.gitignore`/`.gitattributes`、noreply 身份、建空仓库、代理与 2FA、报错对照表 |
