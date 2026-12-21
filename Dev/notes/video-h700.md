@@ -601,6 +601,37 @@ libmpv.tar.gz 三个自举包)。出包后跑 `Dev/_scratch/build/verify_video_z
 
 ## 会话记录(倒序)
 
+### 2026-12-21 晚十九(启动器图标发糊根因 = 预览图被上采样;重打 H700 包替换 v0.3.3a 附件)
+
+- 用户报:H700 启动器里新红色 LOGO 很模糊,而 MuMuPlayer 的蓝色那张清晰。
+- **先排除了一批假设**(实测数据见下):源图不是分辨率问题 —— 红版 1024² 的原生
+  边缘 10–90% 过渡 1–2px、Tenengrad 216.9,蓝版 1165² 是 2–3px、71.6,红版反而更锐;
+  白笔画中位宽占边长 4.20% vs 4.03% 基本相同。也不是缩放链路问题 —— 面板与画布
+  都是 720×480,`_present()` 是 1:1,`_splash_logo`/`_logo_img` 都是 LANCZOS。
+- **真因**:`/mnt/mmc/Roms/APPS/Imgs/` 实测 `MuMuPlayer.png` = 1165×1165,
+  `MuMuVideo.png` = **128×128**(系统自带 App 是 240×180)。从用户照片量得
+  dmenu 把预览图画成约 290×290 屏幕像素(红图标 bbox 353px ÷ 屏幕缩放 1.22),
+  于是我们这张被**双线性上采样 2.3 倍**,白色笔画边缘糊掉 + 红渐变被摊成色块;
+  MuMuPlayer 那张是缩小绘制所以硬边。同一个原因,方向相反的两种结果。
+- 修法:`make_logo.py` 的 `OUTS` 里 `imgs/MuMuVideo.png` 边长 128 → **512**
+  (必须 > 显示框)。重跑后只有这一张变(26KB → 327KB),`h700/logo.png`、
+  `miyoo/logo.png`、`MUMUVIDEO.png`、`miyoo/icon.png` 的 MD5 与改前逐字节一致。
+- 验证:`Dev/_scratch/logo_sim.py` 按 dmenu 管线(缩到 290 → 合成 → RGB565 量化)
+  量硬边占比,128 源 14.2% → 512 源 **27.6%**;已部署到设备
+  `/mnt/mmc/Roms/APPS/Imgs/MuMuVideo.png`(旧图备份 `/tmp/MuMuVideo.png.bak128`)。
+- 顺手量到的设备事实:`/sys/class/graphics/fb0/bits_per_pixel = **16**`(RGB565,
+  红/蓝各 5 位 = 32 级),红渐变在暗部会有色带 —— 这是用户说的「过渡色导致色块」
+  的另一半来源,本轮未处理(若 512 后仍看得见色带,可在 `make_logo.py` 加抖动)。
+- 发布:用户要求**保持 0.3.3a 不变、直接替换原附件**。`make_release_video.ps1` 重出
+  `MuMuVideo-H700 v0.3.3a.zip`(24 条,3.41MB → **3.70MB**);`gh_release.ps1` 的
+  `assetGlob` 收窄到只匹 H700,跑完复用 release id 491035619、删旧资产重传成功,
+  Android 27.13MB / MIYOO 39.40MB 两个附件未动。回下直链校验:3.70MB / 24 条 /
+  包内 icon IHDR = 512×512 / logo = 1024×1024 无误。
+- 提交 `905a8f8` 已 push;**tag `v0.3.3a` 未动**(仍指 `53af4d0`),所以 Release 页的
+  “Source code” 归档不含本次修复,只有 zip 是新的 —— 要一并挪 tag 需 force-push,未做。
+- ⚠ 本轮只重打 H700;`miyoo/icon.png` 仍是 72px,MIYOO 启动器图标框若 >72 会踩同一个坑,
+  未量未改。
+
 ### 2026-12-21 晚十八(换新版高清 LOGO + 预览图;三端 0.3.3a 出包)
 
 - 用户给新高清源图 `Dev/tools/1 (8).png`(1536² RGBA,自带 18.1% 圆角、四角全透明),
