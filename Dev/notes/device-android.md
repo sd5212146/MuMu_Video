@@ -503,6 +503,26 @@ normalization)。旧版 `make_android_icon.py` 刻意把四角做成真透明,�
 
 ## 会话记录
 
+### 2026-12-21 晚十八(新版高清 LOGO + 版本 0.3.3a + 包内 APK 改名)
+
+- 三端换用新高清源图后的安卓侧:`py -3 Dev/tools/make_android_icon.py` 重生成
+  各密度 `mipmap-*/ic_launcher{,_round}.png`、`ic_brand.png`、`drawable-*/ic_launcher_{background,foreground}.png`
+  与 `drawable-nodpi/ic_splash.png`(512²,启动页用)。方图源 `Dev/tools/MUMUVIDEO.png`
+  由新脚本 `Dev/tools/make_logo.py` 从圆角透明图补角生成(不补角 → legacy 漏黑角、
+  `corner_gradient` 采到全黑底)。
+- 版本:`Cfg.kt` VERSION `0.3.3` → `0.3.3a`,`build.gradle.kts` versionCode 34→35 /
+  versionName 0.3.3a。
+- 包名:`make_release_android.ps1` 把 zip 内 APK 从 `MuMuVideo.apk` 改为
+  `MuMuVideo-Android v<版本>.apk`(用户要求);首行版本同步正则加 `[A-Za-z]?`
+  后缀,否则 `v0.3.3a` 会被替成 `v0.3.3aa`。`readme-android.txt` 安装步骤与根
+  README 同步。
+- 构建:`build_android.ps1 -Type release` BUILD SUCCESSFUL(35s)→
+  `MuMuVideo-Android v0.3.3a.zip` 27.13MB(3 条,APK sha256 == `app-release.apk`)。
+  APK 本体 53.7MB(arm64 单 ABI、`useLegacyPackaging=false` 所以 .so 存不压缩,
+  进 zip 后压到 ~27MB —— 正常,不是回归)。
+- ⚠ 本轮未装机验证(安卓真机不在线,adb 只挂着 MIYOO),未提交、未推 GitHub。
+  H700/MIYOO 侧改动见 `video-h700.md` 同日记事。
+
 ### 2026-12-20 建立安卓移植线
 
 - 决策(用户确认):播放内核 **libVLC**(不是 Media3 —— 播不了 wmv/rmvb,

@@ -20,6 +20,9 @@ Dev/deps/
 Dev/tools/*.pdf
 Dev/tools/*.docx
 
+# ===== 原始素材（用户下载的高清图，入库的是派生方图源 MUMUVIDEO.png）=====
+Dev/tools/1 (8).png
+
 # ===== Windows / 编辑器 =====
 Thumbs.db
 desktop.ini

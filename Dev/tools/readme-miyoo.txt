@@ -1,4 +1,4 @@
-MuMuVideo v0.3.3 · 视频播放器（MIYOO Flip 355）
+MuMuVideo v0.3.3a · 视频播放器（MIYOO Flip 355）
 
 一、安装
 1. 把本压缩包解压到 SD 卡根目录，会得到：

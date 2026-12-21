@@ -15,13 +15,14 @@ MuMuVideo 是运行在掌机上的**离线视频播放器**。Linux 两台是纯
 
 | 机型 | 目录 | SoC / 屏幕 | 解码 | 版本 | 接入 |
 | --- | --- | --- | --- | --- | --- |
-| ANBERNIC RG34XX-SP(H700) | `h700/` | H616 / 720×480(3:2) | 仅软解 | `0.3.3` | SSH `root@192.168.0.119` |
-| MIYOO Flip 355 | `miyoo/` | RK3566 / 640×480(4:3) | rkmpp 硬解 + 软解 | `0.3.3` | ADB(序列号 `7ba545be793bd641`) |
-| 安卓掌机 | `android/` | arm64 / 各分辨率 | libVLC(MediaCodec 硬解 / ffmpeg 软解) | `0.3.3` | ADB + Gradle |
+| ANBERNIC RG34XX-SP(H700) | `h700/` | H616 / 720×480(3:2) | 仅软解 | `0.3.3a` | SSH `root@192.168.0.119` |
+| MIYOO Flip 355 | `miyoo/` | RK3566 / 640×480(4:3) | rkmpp 硬解 + 软解 | `0.3.3a` | ADB(序列号 `7ba545be793bd641`) |
+| 安卓掌机 | `android/` | arm64 / 各分辨率 | libVLC(MediaCodec 硬解 / ffmpeg 软解) | `0.3.3a` | ADB + Gradle |
 
 MIYOO 版由 H700 版移植而来(H700 是母体);三端通常统一同一版本号
 (0.3.1 起不再带 `M` / `A` 后缀;0.3.2 起同样统一)。例外:MIYOO 和安卓的
-`0.3.2a` 都是小修后单独加的 a 后缀(H700 仍 `0.3.2`)。安卓线细节(构建链、libVLC 的坑、未验证项)看
+`0.3.2a` 都是小修后单独加的 a 后缀(H700 仍 `0.3.2`);`0.3.3a` 是三端换新版
+LOGO 后一起带 a 后缀(因为 0.3.4 含数字 4 不能用)。安卓线细节(构建链、libVLC 的坑、未验证项)看
 [`Dev/notes/device-android.md`](../notes/device-android.md)。
 
 ## 2. 仓库结构
@@ -101,9 +102,9 @@ MuMuVideo-Open/
 | --- | --- | --- |
 | H700 | `Dev\tools\make_release_video.ps1` | `Dev/release/MuMuVideo-H700 v<版本>.zip`(含 `Readme.txt` / `Updata.txt` / `Roms/...`) |
 | MIYOO | `Dev\tools\make_release_video_miyoo.ps1` | `Dev/release/MuMuVideo-MIYOO v<版本>.zip`(含 `Readme.txt` / `Updata.txt` / `App/...`) |
-| 安卓 | `Dev\tools\build_android.ps1 -Type release` → `Dev\tools\make_release_android.ps1` | `Dev/release/MuMuVideo-Android v<版本>.zip`(含 `MuMuVideo.apk` / `Readme.txt` / `Updata.txt`) |
+| 安卓 | `Dev\tools\build_android.ps1 -Type release` → `Dev\tools\make_release_android.ps1` | `Dev/release/MuMuVideo-Android v<版本>.zip`(含 `MuMuVideo-Android v<版本>.apk` / `Readme.txt` / `Updata.txt`) |
 
-发布包根目录固定带两份给用户的文本(源文件在 `Dev/tools/`,打包时首行版本号自动同步):`Readme.txt`(小白使用说明)、`Updata.txt`(更新日志);安卓包内的 APK 统一叫 `MuMuVideo.apk`。`Dev/release/` 最终只留这三个 zip。
+发布包根目录固定带两份给用户的文本(源文件在 `Dev/tools/`,打包时首行版本号自动同步):`Readme.txt`(小白使用说明)、`Updata.txt`(更新日志);安卓包内的 APK 就叫 `MuMuVideo-Android v<版本>.apk`(0.3.3a 起,不再统一叫 `MuMuVideo.apk`)。`Dev/release/` 最终只留这三个 zip。
 
 出包后跑校验脚本确认包体(`verify_video_zip.py` / `verify_video_miyoo_zip.py`,检查 CRC / 无反斜杠条目 / 无 pyc / LF 换行 / VERSION 对版 / 包内源码与本地逐文件 SHA1 一致 / 包体大小)。
 
@@ -133,7 +134,7 @@ MuMuVideo-Open/
 | `check_video_miyoo.sh` | MIYOO | MIYOO 端 7 步自检 |
 | `make_release_video_miyoo.ps1` | MIYOO | 出 `MuMuVideo-MIYOO v<版本>.zip`(含 `Readme.txt` / `Updata.txt`) |
 | `build_android.ps1` | 安卓 | 跑 `gradlew assemble<Type>`,把 APK 拷进 `Dev\release\` 并校版本号 |
-| `make_release_android.ps1` | 安卓 | 把 release APK + `Readme.txt` + `Updata.txt` 打成 `MuMuVideo-Android v<版本>.zip`(包内 APK 叫 `MuMuVideo.apk`) |
+| `make_release_android.ps1` | 安卓 | 把 release APK + `Readme.txt` + `Updata.txt` 打成 `MuMuVideo-Android v<版本>.zip`(包内 APK 叫 `MuMuVideo-Android v<版本>.apk`) |
 | `deploy_video_android.ps1` | 安卓 | `adb install -r -t -g` + 启动 Activity;`-Log` 顺手拉 logcat |
 | `gen_android_tables.py` | 安卓 | 从 `h700/ui/theme.py`、`h700/core/i18n.py` 生成 `ThemeGen.kt` / `I18nGen.kt` |
 | `make_android_icon.py` | 安卓 | 从 `h700/logo.png` 生成各密度 `mipmap-*/ic_launcher.png` |
@@ -147,14 +148,15 @@ MuMuVideo-Open/
 | `state.sh` | 设备快照:挂载、APPS、userdata、日志尾部、heartbeat、boot.log |
 | `test_playback.sh` | 用真实播放器跑 启动→加载→进度→暂停→退出 |
 | `check_video.sh` 之外的 `fix_settings.sh` / `patch_settings.sh` / `restore_ui.sh` / `finalize.sh` | 设备端 settings.json / UI 状态的修补与还原 |
-| `make_icon.py` | 从 logo 生成启动器图标 |
+| `make_logo.py` | 从高清源图生成三端 LOGO / 启动器预览图 / 安卓方图源(见 6 的 logo 约定) |
+| `make_android_icon.py` | 从 logo 生成安卓各密度启动图标与自适应图标 |
 | `get.ps1` / `put.ps1` / `rc.ps1` / `runsh.ps1` / `adbsh.ps1` | 见 5.1 |
 
 ## 6. 全局约定
 
 - **版本号**:唯一来源是各平台 `core/config.py`(安卓为 `core/Cfg.kt`)的 `VERSION`;**任何一位不得出现数字 4**(用户要求),出包脚本会拦。H700 / MIYOO / 安卓三端统一同一版本号,0.3.1 起不再带 `M` / `A` 后缀。
 - **发布**:`Dev\release\` 只交压缩包,一次 release 一个 zip:`MuMuVideo-H700 v<版本>.zip` / `MuMuVideo-MIYOO v<版本>.zip` / `MuMuVideo-Android v<版本>.zip`。每个 zip 根带 `Readme.txt`(小白使用说明)与 `Updata.txt`(更新日志),源文件在 `Dev/tools/`。
-- **logo 压缩**:源图转 RGB(alpha 全 255 时省 1/4)+ LANCZOS 缩放;**不要用 256 色调量**(背景纸张纹理渐变量化后有色带)。固定输出:程序内 `logo.png` 256px,启动器图标 `Dev/tools/imgs/MuMuVideo.png` 128px(须与 `.sh` 同名)。
+- **LOGO / 图标**:`Dev/tools/make_logo.py` 一键生成 —— 高清源图(自带 18% 圆角、四角透明)先补成满幅不透明方图 `Dev/tools/MUMUVIDEO.png`(安卓传统图标 / 自适应背景要满幅,留透明角会漏黑或被启动器垫白底板),再套 18% 圆角 mask 出 `h700/logo.png`、`miyoo/logo.png` 1024px RGBA 与启动器预览图 `Dev/tools/imgs/MuMuVideo.png` 128px(须与 `.sh` 同名)、`miyoo/icon.png` 72px。缩放一律 LANCZOS,**不要用 256 色调量**(红渐变量化后有色带);安卓各密度图标接着跑 `make_android_icon.py`。
 - **改机型无关的公共逻辑时**,两台程序各自改、各自跑自检(它们已是独立代码副本,不共享文件)。
 - **事实来源优先级**:当前代码 / 配置 > 记忆笔记。笔记里可能有过时结论,动手前对着代码核一遍。
 

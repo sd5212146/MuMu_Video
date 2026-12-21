@@ -53,9 +53,9 @@ Get-ChildItem -Path $stage -Recurse -Include *.sh, *.py | ForEach-Object {
 if (Test-Path $readme) {
     $lines = Get-Content $readme -Encoding UTF8
     # 首行形如「MuMu 视频播放器 · 使用说明 (v0.1.0)」—— 版本在括号里不在行首,
-    # 所以按 vX.Y.Z 模式替,不要写成 '^\s*v\d'
-    if ($lines.Count -gt 0 -and $lines[0] -match 'v\d+\.\d+\.\d+') {
-        $lines[0] = $lines[0] -replace 'v\d+\.\d+\.\d+', "v$version"
+    # 所以按 vX.Y.Z 模式替,不要写成 '^\s*v\d';后缀字母一起吃掉,否则 0.3.3a 会变成 0.3.3aa
+    if ($lines.Count -gt 0 -and $lines[0] -match 'v\d+\.\d+\.\d+[A-Za-z]?') {
+        $lines[0] = $lines[0] -replace 'v\d+\.\d+\.\d+[A-Za-z]?', "v$version"
     }
     [IO.File]::WriteAllLines("$stage\Readme.txt", $lines, (New-Object Text.UTF8Encoding($false)))
 } else {

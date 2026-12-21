@@ -1,4 +1,4 @@
-# Package MuMuVideo for Android: MuMuVideo.apk + Readme.txt + Updata.txt -> single zip.
+# Package MuMuVideo for Android: MuMuVideo-Android v<ver>.apk + Readme.txt + Updata.txt -> single zip.
 # Usage: .\make_release_android.ps1   (run build_android.ps1 -Type release first)
 #
 # Keep this file ASCII-only: PowerShell 5.1 mis-parses UTF-8-no-BOM scripts
@@ -30,13 +30,16 @@ if (-not (Test-Path $apk)) {
 $stage = Join-Path $release '_stage_video_android'
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
-Copy-Item $apk (Join-Path $stage 'MuMuVideo.apk') -Force
+# APK keeps the release-style name inside the zip (user request since v0.3.3a),
+# so what people see after unzipping matches the file on the Releases page.
+$apkInZip = "MuMuVideo-Android v{0}.apk" -f $version
+Copy-Item $apk (Join-Path $stage $apkInZip) -Force
 
 # Readme: sync the version token on line 1 into the staged copy
 if (-not (Test-Path $docSrc)) { throw "missing Readme source: $docSrc" }
 $lines = @(Get-Content $docSrc -Encoding UTF8)
-if ($lines.Count -gt 0 -and $lines[0] -match 'v\d+\.\d+\.\d+') {
-    $lines[0] = $lines[0] -replace 'v\d+\.\d+\.\d+', "v$version"
+if ($lines.Count -gt 0 -and $lines[0] -match 'v\d+\.\d+\.\d+[A-Za-z]?') {
+    $lines[0] = $lines[0] -replace 'v\d+\.\d+\.\d+[A-Za-z]?', "v$version"
 }
 [IO.File]::WriteAllLines((Join-Path $stage 'Readme.txt'), $lines,
     (New-Object Text.UTF8Encoding($false)))
@@ -56,7 +59,7 @@ Get-ChildItem $release -Filter 'MuMuVideo-Android v*.zip' -File |
 if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
 
 # Entries use forward slashes on purpose: Compress-Archive writes backslashes,
-# which unzip on Linux turns into one file literally named "MuMuVideo.apk\..." etc.
+# which unzip on Linux turns into one file literally named "MuMuVideo-Android...\..." etc.
 $fs = [IO.File]::Open($zipPath, [IO.FileMode]::Create)
 $arch = New-Object IO.Compression.ZipArchive($fs, [IO.Compression.ZipArchiveMode]::Create)
 $n = 0

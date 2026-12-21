@@ -2,17 +2,17 @@
 
 # MuMuVideo
 
-面向复古掌机 / 嵌入式 Linux 与 Android 的本地视频播放器，三端统一版本 **0.3.3**。
+面向复古掌机 / 嵌入式 Linux 与 Android 的本地视频播放器，三端统一版本 **0.3.3a**。
 
-## 📥 下载（最新版 v0.3.3）
+## 📥 下载（最新版 v0.3.3a）
 
-👉 **[Releases 页面](https://github.com/sd5212146/MuMu_Video/releases/tag/v0.3.3)** —— 点进去在页面底部 **Assets** 里下载对应机型的压缩包
+👉 **[Releases 页面](https://github.com/sd5212146/MuMu_Video/releases/tag/v0.3.3a)** —— 点进去在页面底部 **Assets** 里下载对应机型的压缩包
 
 | 你的设备 | 点击下载 | 大小 |
 | --- | --- | --- |
-| 安卓掌机 / 手机（能自己装 APK 的） | [MuMuVideo-Android v0.3.3.zip](https://github.com/sd5212146/MuMu_Video/releases/download/v0.3.3/MuMuVideo-Android.v0.3.3.zip) | 27 MB |
-| ANBERNIC RG34XX / 34XXSP（即 H700，720×480） | [MuMuVideo-H700 v0.3.3.zip](https://github.com/sd5212146/MuMu_Video/releases/download/v0.3.3/MuMuVideo-H700.v0.3.3.zip) | 3 MB |
-| MIYOO Flip 355（翻盖，640×480） | [MuMuVideo-MIYOO v0.3.3.zip](https://github.com/sd5212146/MuMu_Video/releases/download/v0.3.3/MuMuVideo-MIYOO.v0.3.3.zip) | 39 MB |
+| 安卓掌机 / 手机（能自己装 APK 的） | [MuMuVideo-Android v0.3.3a.zip](https://github.com/sd5212146/MuMu_Video/releases/download/v0.3.3a/MuMuVideo-Android.v0.3.3a.zip) | 27 MB |
+| ANBERNIC RG34XX / 34XXSP（即 H700，720×480） | [MuMuVideo-H700 v0.3.3a.zip](https://github.com/sd5212146/MuMu_Video/releases/download/v0.3.3a/MuMuVideo-H700.v0.3.3a.zip) | 3 MB |
+| MIYOO Flip 355（翻盖，640×480） | [MuMuVideo-MIYOO v0.3.3a.zip](https://github.com/sd5212146/MuMu_Video/releases/download/v0.3.3a/MuMuVideo-MIYOO.v0.3.3a.zip) | 39 MB |
 
 不确定自己是哪台？能装 APK 的就是安卓；开机后屏幕 720×480、机身是 ANBERNIC 的就是 H700；640×480 的翻盖机就是 MIYOO。
 
@@ -20,7 +20,7 @@
 
 **安卓**
 
-1. 下载并解压 `MuMuVideo-Android v0.3.3.zip`，得到 `MuMuVideo.apk`
+1. 下载并解压 `MuMuVideo-Android v0.3.3a.zip`，得到 `MuMuVideo-Android v0.3.3a.apk`
 2. 把 apk 传到设备上（TF 卡、数据线、浏览器下载都行），点开安装；提示“未知来源 / 外部来源应用”时允许本次安装
 3. 首次打开会请求“所有文件访问权限”，点允许（不给就扫不到视频）
 4. 把视频放进设备存储的 `Video` 或 `Movies` 文件夹，打开软件就能看到
@@ -28,19 +28,26 @@
 **H700（ANBERNIC RG34XX 系列）**
 
 1. 关机取出 TF 卡，用读卡器插到电脑
-2. 解压 `MuMuVideo-H700 v0.3.3.zip` 到卡上的 `Roms/APPS/` 目录（解压后得到 `mu_video/` 程序目录与同名启动入口）
+2. 解压 `MuMuVideo-H700 v0.3.3a.zip` 到卡上的 `Roms/APPS/` 目录（解压后得到 `mu_video/` 程序目录与同名启动入口）
 3. 卡插回机器开机，在启动器的应用列表里就能看到 MuMuVideo
 4. 视频放在卡上的 `Video` 或 `Movies` 目录
 
 **MIYOO Flip 355**
 
-1. 解压 `MuMuVideo-MIYOO v0.3.3.zip` 到 TF 卡的 `App/` 目录（得到 `App/MuMuVideo/`）
+1. 解压 `MuMuVideo-MIYOO v0.3.3a.zip` 到 TF 卡的 `App/` 目录（得到 `App/MuMuVideo/`）
 2. 按机器现有的“添加应用”方式指向里面的 `launch.sh` 启动
 3. 视频放在卡上的 `video` / `Video` 目录
 
 > 观看进度、收藏和设置都保存在设备上，覆盖或卸载程序不会丢。
 > 每个压缩包里都有 `Readme.txt`（按键表与常见问题）和 `Updata.txt`（完整更新日志）。
 > 下载慢或失败：GitHub 在国内可能需要代理（挂上 VPN 再试，或到 [Releases 页面](https://github.com/sd5212146/MuMu_Video/releases) 重新点一次）。
+
+## 🆕 v0.3.3a 更新了什么
+
+- 三端换用新版高清 LOGO（红渐变圆角底 + 白色 MuMu 播放标），启动页 / 关于页 / 桌面图标同步
+- H700 与 MIYOO 的启动器预览图一并更新
+- 安卓压缩包内的 APK 改名为 `MuMuVideo-Android v0.3.3a.apk`
+- 三端版本号统一为 0.3.3a
 
 ## 🆕 v0.3.3 更新了什么
 
@@ -186,26 +193,33 @@ Copyright © 2026 MuMu SD
 
 <p align="center"><a href="#chinese">中文</a> | <b>English</b></p>
 
-A local video player for retro handhelds / embedded Linux and Android — unified version **0.3.3** across all three platforms.
+A local video player for retro handhelds / embedded Linux and Android — unified version **0.3.3a** across all three platforms.
 
-## 📥 Download (latest v0.3.3)
+## 📥 Download (latest v0.3.3a)
 
-👉 **[Releases page](https://github.com/sd5212146/MuMu_Video/releases/tag/v0.3.3)** — grab the archive for your device under **Assets** at the bottom.
+👉 **[Releases page](https://github.com/sd5212146/MuMu_Video/releases/tag/v0.3.3a)** — grab the archive for your device under **Assets** at the bottom.
 
 | Your device | Download | Size |
 | --- | --- | --- |
-| Android handheld / phone (anything that installs APKs) | [MuMuVideo-Android v0.3.3.zip](https://github.com/sd5212146/MuMu_Video/releases/download/v0.3.3/MuMuVideo-Android.v0.3.3.zip) | 27 MB |
-| ANBERNIC RG34XX / 34XXSP (a.k.a. H700, 720×480) | [MuMuVideo-H700 v0.3.3.zip](https://github.com/sd5212146/MuMu_Video/releases/download/v0.3.3/MuMuVideo-H700.v0.3.3.zip) | 3 MB |
-| MIYOO Flip 355 (clamshell, 640×480) | [MuMuVideo-MIYOO v0.3.3.zip](https://github.com/sd5212146/MuMu_Video/releases/download/v0.3.3/MuMuVideo-MIYOO.v0.3.3.zip) | 39 MB |
+| Android handheld / phone (anything that installs APKs) | [MuMuVideo-Android v0.3.3a.zip](https://github.com/sd5212146/MuMu_Video/releases/download/v0.3.3a/MuMuVideo-Android.v0.3.3a.zip) | 27 MB |
+| ANBERNIC RG34XX / 34XXSP (a.k.a. H700, 720×480) | [MuMuVideo-H700 v0.3.3a.zip](https://github.com/sd5212146/MuMu_Video/releases/download/v0.3.3a/MuMuVideo-H700.v0.3.3a.zip) | 3 MB |
+| MIYOO Flip 355 (clamshell, 640×480) | [MuMuVideo-MIYOO v0.3.3a.zip](https://github.com/sd5212146/MuMu_Video/releases/download/v0.3.3a/MuMuVideo-MIYOO.v0.3.3a.zip) | 39 MB |
 
 ### Install in three minutes
 
-- **Android**: unzip the archive, copy `MuMuVideo.apk` to the device and install it (allow "unknown sources" when prompted), grant all-files access on first launch, then put videos into `Video` / `Movies`.
+- **Android**: unzip the archive, copy `MuMuVideo-Android v0.3.3a.apk` to the device and install it (allow "unknown sources" when prompted), grant all-files access on first launch, then put videos into `Video` / `Movies`.
 - **H700**: unzip into `Roms/APPS/` on the TF card (you get `mu_video/` plus its launcher entry), put videos into `Video` / `Movies`.
 - **MIYOO Flip 355**: unzip into `App/` on the TF card (you get `App/MuMuVideo/`), launch via `launch.sh`, put videos into `video` / `Video`.
 
 > Watch history, favorites and settings live on the device — replacing or removing the app does not lose them.
 > Every archive contains `Readme.txt` (buttons and FAQ) and `Updata.txt` (full changelog).
+
+### What's new in v0.3.3a
+
+- New high-resolution logo on all three platforms (red gradient rounded tile + white MuMu play mark), splash / about / launcher icons all in sync
+- H700 and MIYOO launcher preview images refreshed
+- The APK inside the Android archive is now named `MuMuVideo-Android v0.3.3a.apk`
+- Version unified to 0.3.3a across all three platforms
 
 ### What's new in v0.3.3
 

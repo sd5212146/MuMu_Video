@@ -14,9 +14,9 @@ android {
         applicationId = "com.mumu.video"
         minSdk = 24
         targetSdk = 34
-        versionCode = 34
+        versionCode = 35
         // 与 core/Cfg.kt 的 VERSION 同源
-        versionName = "0.3.3"
+        versionName = "0.3.3a"
         // 掌机基本都是 arm64。libVLC 每个 ABI 约 45MB,默认只带 arm64;
         // 真要覆盖 32 位老机器(或拿模拟器验 UI)再把对应项加进来。
         ndk {

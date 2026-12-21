@@ -601,6 +601,38 @@ libmpv.tar.gz 三个自举包)。出包后跑 `Dev/_scratch/build/verify_video_z
 
 ## 会话记录(倒序)
 
+### 2026-12-21 晚十八(换新版高清 LOGO + 预览图;三端 0.3.3a 出包)
+
+- 用户给新高清源图 `Dev/tools/1 (8).png`(1536² RGBA,自带 18.1% 圆角、四角全透明),
+  要求换三端 LOGO、更新 H700/MIYOO 预览图、升版本并打包。
+- 新增 `Dev/tools/make_logo.py`(可重跑):先把圆角透明图**补成满幅不透明方图**
+  `Dev/tools/MUMUVIDEO.png`(透明角按行/列四向最近不透明色取均值填充 —— 直接拿
+  原图给 `make_android_icon.py` 会让 legacy 图标漏黑角、`corner_gradient` 采到全黑),
+  再套 18% 圆角 mask(4× 超采样 + LANCZOS)输出:
+  `h700/logo.png`、`miyoo/logo.png` 1024² RGBA、`Dev/tools/imgs/MuMuVideo.png` 128²
+  (H700 启动器预览图)、`miyoo/icon.png` 72²(MIYOO 启动器图标)。
+  UI 代码不用改(`_logo_img` 已是 RGBA、`_splash_logo` 用 `ImageChops.multiply`)。
+- 安卓图标:`py -3 Dev/tools/make_android_icon.py` 重生成 mipmap/drawable +
+  `drawable-nodpi/ic_splash.png`;自适应前景仍只有 MuMu 字样在遮罩内(圆环被裁),
+  与旧版一致,没动 `FG_FILL=0.58`。
+- 版本:三端统一 `0.3.3a`(0.3.4 含数字 4 不能用)—— h700/miyoo `config.py` VERSION、
+  安卓 `Cfg.kt` VERSION + `build.gradle.kts` versionCode 34→35 / versionName 0.3.3a;
+  三份 readme 首行、`Dev/tools/README.md` 版本表与全局约定、`Updata.txt` 新增 v0.3.3a 条、
+  `gh_release.ps1` tag/title/assetGlob、根 `README.md` 直链与 changelog 段同步。
+- 坑:打包脚本同步 readme 首行版本的正则是 `v\d+\.\d+\.\d+`,版本带 a 后缀时
+  会把 `v0.3.3a` 替成 `v0.3.3aa`。`make_release_video.ps1` / `make_release_android.ps1`
+  都改成 `v\d+\.\d+\.\d+[A-Za-z]?`(miyoo 脚本原本就带)。
+- 安卓包名:用户要求 zip 内 APK 叫 `MuMuVideo-Android v<版本>.apk`(不再统一
+  `MuMuVideo.apk`);`make_release_android.ps1` 改 stage 名,`readme-android.txt` 与
+  根 README 的安装步骤同步。`Dev/release/` 仍只留 zip(散 APK 收尾删)。
+- 实产(校验脚本 `Dev/_scratch/probe/verify_33a.py`:CRC 全过 / 无反斜杠条目 /
+  Readme 首行 v0.3.3a / Updata 在包根 / 包内 logo、icon、config.py 与本地 sha256 一致):
+  `MuMuVideo-H700 v0.3.3a.zip`(24 条 3.41MB)、`MuMuVideo-MIYOO v0.3.3a.zip`(20 条 39.40MB)、
+  `MuMuVideo-Android v0.3.3a.zip`(3 条 27.13MB,内含 APK sha == `app-release.apk`)。
+- ⚠ 本轮**未部署**到 H700/MIYOO(只换图 + 改版本号),未提交、未推 GitHub;
+  根 README 的 v0.3.3a 直链要等 `gh_release.ps1` 发布后才生效。安卓真机未在线
+  (当时 adb 只挂着 MIYOO `7ba545be793bd641`),APK 未装机验证。
+
 ### 2026-12-21 晚十七(缩略图生成完但 load_thumb 不刷新:负缓存 None)
 
 - 用户测:视频库看到 26/26 完成后切到播放页小窗,仍无缩略图(没刷新)。
