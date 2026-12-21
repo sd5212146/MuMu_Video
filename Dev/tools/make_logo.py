@@ -12,8 +12,13 @@
                                 垫白底板,所以先把透明角按邻域颜色补满。
   h700/logo.png                 1024² RGBA 圆角 —— H700 启动页 / 关于页
   miyoo/logo.png                1024² RGBA 圆角 —— MIYOO 同款
-  Dev/tools/imgs/MuMuVideo.png  128²  RGBA 圆角 —— H700 启动器预览图
+  Dev/tools/imgs/MuMuVideo.png  512²  RGBA 圆角 —— H700 启动器预览图
   miyoo/icon.png                 72²  RGBA 圆角 —— MIYOO 启动器图标
+
+启动器预览图为什么是 512 而不是 128:dmenu.bin 把 Imgs/*.png 画成约 290×290 屏幕
+像素(实测照片量得),128 的源会被放大 2.3 倍,白色笔画边缘被插值糊掉 —— 这就是
+「H700 上看红色 LOGO 很模糊、MuMuPlayer 的却清晰」的全部原因(那张是 1165²,是缩小)。
+必须让源边长 > 显示框,留足余量取 512。
 
 安卓各密度 mipmap/drawable 由 make_android_icon.py 负责,先跑本脚本再跑它。
 用法: py -3 Dev/tools/make_logo.py
@@ -32,7 +37,7 @@ SQUARE = os.path.join(HERE, "MUMUVIDEO.png")          # 满幅方图源(入库)
 OUTS = [
     (os.path.join(ROOT, "h700", "logo.png"), 1024),
     (os.path.join(ROOT, "miyoo", "logo.png"), 1024),
-    (os.path.join(HERE, "imgs", "MuMuVideo.png"), 128),
+    (os.path.join(HERE, "imgs", "MuMuVideo.png"), 512),
     (os.path.join(ROOT, "miyoo", "icon.png"), 72),
 ]
 

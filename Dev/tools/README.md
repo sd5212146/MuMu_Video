@@ -156,7 +156,8 @@ MuMuVideo-Open/
 
 - **版本号**:唯一来源是各平台 `core/config.py`(安卓为 `core/Cfg.kt`)的 `VERSION`;**任何一位不得出现数字 4**(用户要求),出包脚本会拦。H700 / MIYOO / 安卓三端统一同一版本号,0.3.1 起不再带 `M` / `A` 后缀。
 - **发布**:`Dev\release\` 只交压缩包,一次 release 一个 zip:`MuMuVideo-H700 v<版本>.zip` / `MuMuVideo-MIYOO v<版本>.zip` / `MuMuVideo-Android v<版本>.zip`。每个 zip 根带 `Readme.txt`(小白使用说明)与 `Updata.txt`(更新日志),源文件在 `Dev/tools/`。
-- **LOGO / 图标**:`Dev/tools/make_logo.py` 一键生成 —— 高清源图(自带 18% 圆角、四角透明)先补成满幅不透明方图 `Dev/tools/MUMUVIDEO.png`(安卓传统图标 / 自适应背景要满幅,留透明角会漏黑或被启动器垫白底板),再套 18% 圆角 mask 出 `h700/logo.png`、`miyoo/logo.png` 1024px RGBA 与启动器预览图 `Dev/tools/imgs/MuMuVideo.png` 128px(须与 `.sh` 同名)、`miyoo/icon.png` 72px。缩放一律 LANCZOS,**不要用 256 色调量**(红渐变量化后有色带);安卓各密度图标接着跑 `make_android_icon.py`。
+- **LOGO / 图标**:`Dev/tools/make_logo.py` 一键生成 —— 高清源图(自带 18% 圆角、四角透明)先补成满幅不透明方图 `Dev/tools/MUMUVIDEO.png`(安卓传统图标 / 自适应背景要满幅,留透明角会漏黑或被启动器垫白底板),再套 18% 圆角 mask 出 `h700/logo.png`、`miyoo/logo.png` 1024px RGBA 与启动器预览图 `Dev/tools/imgs/MuMuVideo.png` 512px(须与 `.sh` 同名)、`miyoo/icon.png` 72px。缩放一律 LANCZOS,**不要用 256 色调量**(红渐变量化后有色带);安卓各密度图标接着跑 `make_android_icon.py`。
+- **启动器预览图必须比显示框大**:H700 的 `dmenu.bin` 把 `Imgs/*.png` 画成约 290×290 屏幕像素,源图小于这个尺寸就会被上采样、白色笔画边缘发糊(v0.3.3a 的 128px 踩过这个坑,同期 MuMuPlayer 的 1165px 因为缩小所以清晰)。所以预览图一律出 512px,别为了省体积再缩回 128。
 - **改机型无关的公共逻辑时**,两台程序各自改、各自跑自检(它们已是独立代码副本,不共享文件)。
 - **事实来源优先级**:当前代码 / 配置 > 记忆笔记。笔记里可能有过时结论,动手前对着代码核一遍。
 

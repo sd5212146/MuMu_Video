@@ -13,7 +13,7 @@ $repo      = 'MuMu_Video'                         # repository name
 $tag       = 'v0.3.3a'                          # release tag
 $title     = 'MuMuVideo v0.3.3a (H700 + MIYOO + Android)'
 $bodyFile  = 'Dev\_scratch\release_body.md'       # release notes, UTF-8, relative to $root
-$assetGlob = 'Dev\release\MuMuVideo-* v0.3.3a.zip'   # attachments to upload, relative to $root
+$assetGlob = 'Dev\release\MuMuVideo-H700 v0.3.3a.zip'   # 只重推 H700(图标 128→512 修复);安卓/MIYOO 附件不动
 $proxy     = 'http://127.0.0.1:10808'             # set to '' if no proxy is needed
 # ======================================================
 
