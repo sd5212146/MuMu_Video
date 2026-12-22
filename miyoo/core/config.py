@@ -16,8 +16,8 @@ APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP_NAME = "MuMuVideo"
 # 全局版本号(唯一来源,启动页/关于页/日志/发布脚本均引用此处)
 # 约定:版本号各位不得出现数字 4（用户要求）;通常 H700 / MIYOO 两端统一同一版本号
-# 0.3.3 起三端重新统一成同一版本号;0.3.3a 是三端换新版 LOGO 后的小改版
-VERSION = "0.3.3a"
+# 0.3.3 起三端统一;0.3.3a 是三端换新版 LOGO;0.3.3c 是 H700 / MIYOO 的音量刻度与 MIYOO 0 档电流声修复(安卓仍 0.3.3a)
+VERSION = "0.3.3c"
 APP_VERSION = VERSION
 LOGO_FILE = os.path.join(APP_DIR, "logo.png")
 
@@ -188,6 +188,20 @@ FONT_FILE = LOCAL_FONT if os.path.exists(LOCAL_FONT) else SYS_FONT
 
 # 离屏渲染(供无头验证/调试)
 OFFSCREEN = os.environ.get("MU_OFFSCREEN") == "1"
+
+# ---- 音量刻度 ----
+# 界面与 settings.json 里存的一律是用户刻度 0-100(百分比)。播放器内部另有刻度:
+# libmpv 是 0-130(volume-max 留 30% 增益兜底弱音源)。
+# 换算只在后端里做,UI 侧不要再出现 130 这个数(用户不需要知道)。
+VOL_MAX = 100          # 用户可见上限
+VOL_ENGINE_MAX = 130   # libmpv 的 volume-max
+
+
+def vol_to_engine(v):
+    """用户音量(0-100)→ libmpv volume(0-130,线性映射)。"""
+    v = max(0, min(VOL_MAX, int(v)))
+    return int(round(v * VOL_ENGINE_MAX / float(VOL_MAX)))
+
 
 DEFAULT_SETTINGS = {
     "theme_idx": 0,

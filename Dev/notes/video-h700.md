@@ -585,6 +585,19 @@ Y 字幕   SELECT 音轨   MENU 画面比例   X 收藏   MENU_HOLD 退出
 **自检里用主题候选(7 项/每页 6 → 正好跨页)复现了这个场景**,新增
 “候选页跨页选择”与“尾页游标钳制”两组断言。
 
+### 音量刻度(对外只 0-100;播放器内部另一套,别混)
+
+- 用户可见的音量**只有 0-100 百分比**:`settings["volume"]`、设置页候选行
+  (`app.VOLS = 0,10..100`)、toast 的 `音量 %d%%` 全是这一套 —— UI 里不许再出现 130。
+- 换算只在后端:`core.config.vol_to_engine()` 把 0-100 线性映射到 libmpv 的 **0-130**
+  (`volume-max` 仍留 30% 增益,所以 100% 的实际响度和旧版顶格一样);
+  TPlayer 映射到 **0-40**(该模块不 import config,所以本地声明 `VOL_USER_MAX=100 /
+  VOL_TP_MAX=40`)。
+- 旧包写进 settings 的 0-130:`App._load_settings()` 一次性兼容 —— >100 按比例映射
+  (130→100、110→85),0-100 原样保留(用户看到的数字不变),最后夹进 0-100。
+- ⚠ `player.set_volume()` / `LibmpvPlayer(volume=...)` 现在吃的是**用户刻度**,
+  传 130 会被夹成 100。
+
 ### 版本号约定
 
 视频包版本线(2026-12-21 起三端统一为 **v0.3.1**,不再带 M/A 后缀;当前 **v0.3.3**,
@@ -600,6 +613,25 @@ libmpv.tar.gz 三个自举包)。出包后跑 `Dev/_scratch/build/verify_video_z
 ---
 
 ## 会话记录(倒序)
+
+### 2026-12-22(音量上限对外改 0-100,130 那层刻度藏进后端;h700/miyoo 同改)
+
+- 用户报:设置里音量能到 130,按音量键还会看见 105/110…130,对小白很怪 ——
+  要求只显示 0-100,内部实现不外露。
+- 做法:`core/config.py` 新增 `VOL_MAX=100 / VOL_ENGINE_MAX=130 / vol_to_engine()`;
+  `vplayer.LibmpvPlayer` 的 `self.volume` 与 `set_volume()` 改成用户刻度(写 mpv 时才
+  换算,`volume-max` 仍是 130);`tplayer.TPlayerPlayer` 改成 0-100 → 0-40。
+  `ui/app.py`:`VOLS` 收到 0..100、`change_volume()` 夹 `config.VOL_MAX`、候选行标签
+  带 `%`、toast key 换 `音量 %d%%`(中英表同步,与 `亮度 %d%%` 一致)。
+- 旧配置兼容在 `_load_settings()`(见「音量刻度」小节);DEFAULT_SETTINGS 的 70 不变。
+- **已部署 + 上机验证**(用户要求部署):`deploy_video.ps1` → v0.3.3a 到
+  `/mnt/mmc/Roms/APPS/mu_video`;`check_video.sh` → **VERDICT: PASS**(含
+  “音量联动 OK”、83 条 tr 全译、英文残留 0);专项探针
+  `Dev/_scratch/probe/vol_scale_h700.sh` → PASS(vol_to_engine 0/10/50/70/100 →
+  0/13/65/91/130、两个后端越界夹成 100/0、TPlayer 100%→40/40、VOLS 11 档、
+  顶格 +5 仍 100、旧值 130/110/101/500/脏值迁移全中)。
+- 探针全程 `a._save_settings = lambda: None`,设备 `settings.json` 未被写(校 mtime)。
+  安卓线音量本来就是 0-100,未动。
 
 ### 2026-12-21 晚十九(启动器图标发糊根因 = 预览图被上采样;重打 H700 包替换 v0.3.3a 附件)
 

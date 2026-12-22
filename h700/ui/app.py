@@ -370,6 +370,16 @@ class App:
                 n = 0
             if not 0 <= n < limit:
                 self.settings[key] = config.DEFAULT_SETTINGS.get(key, 0)
+        # 音量刻度迁移:旧版把播放器内部的 0-130 存进了 settings,现在存的是用户
+        # 百分比 0-100。>100 只可能是旧刻度写进来的 → 按比例映射(130→100);0-100
+        # 原样保留(用户看到的数字不变)。不写回也能跑,下次存设置时自然落新刻度。
+        try:
+            v = int(self.settings.get("volume", config.DEFAULT_SETTINGS["volume"]))
+        except (TypeError, ValueError):
+            v = config.DEFAULT_SETTINGS["volume"]
+        if v > config.VOL_MAX:
+            v = int(round(v * config.VOL_MAX / float(config.VOL_ENGINE_MAX)))
+        self.settings["volume"] = max(0, min(config.VOL_MAX, v))
 
     def _save_settings(self):
         try:
@@ -658,12 +668,13 @@ class App:
             self.seek_rel(step if self._ff_dir == "RIGHT" else -step)
 
     def change_volume(self, delta):
+        # 用户刻度 0-100(百分比);播放器内部的 0-130 由后端自己换算
         v = int(self.settings.get("volume", 70)) + int(delta)
-        v = max(0, min(130, v))
+        v = max(0, min(config.VOL_MAX, v))
         self.settings["volume"] = v
         if self.player:
             self.player.set_volume(v)
-        self._toast(tr("音量 %d", v), 1.2)
+        self._toast(tr("音量 %d%%", v), 1.2)
         self._show_ctrl()
         self._save_settings()
 
@@ -2036,7 +2047,7 @@ class App:
         if r.get("multi"):
             return -1
         if key == "volume":
-            # settings 里存的是音量数值(0..130),候选列表是台阶下标 ——
+            # settings 里存的是用户音量(0..100),候选列表是台阶下标 ——
             # 必须换算成下标,不能把数值直接当索引用。
             try:
                 v = int(self.settings.get(key, 70))
@@ -3472,7 +3483,8 @@ class App:
                 color="#c3cad6", anchor="rm")
 
     # ---------- 设置页 ----------
-    VOLS = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130]
+    # 候选行就是用户看到的百分比(上限不是播放器的 130,那层刻度不外露)
+    VOLS = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
 
     def _setting_groups(self):
         return [
@@ -3492,7 +3504,7 @@ class App:
             ]},
             {"key": "play", "name": "播放设置", "icon": "play", "rows": [
                 {"key": "volume", "label": "音量", "kind": "cycle",
-                 "opts": [str(v) for v in self.VOLS]},
+                 "opts": ["%d%%" % v for v in self.VOLS]},
                 {"key": "speed_idx", "label": "默认倍速", "kind": "cycle",
                  "opts": list(SPEED_NAMES)},
                 {"key": "aspect", "label": "默认画面比例", "kind": "cycle",

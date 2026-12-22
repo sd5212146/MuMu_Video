@@ -75,7 +75,7 @@ EN = {
 
     # ---- 播放页 ----
     "倍速 %s": "Speed %s",
-    "音量 %d": "Volume %d",
+    "音量 %d%%": "Volume %d%%",
     "已静音": "Muted",
     "字幕 开": "Subtitles ON",
     "字幕 关": "Subtitles OFF",

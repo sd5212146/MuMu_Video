@@ -259,6 +259,108 @@ print("   启动落点 / B 键落点 OK")
 PY
 [ $? -ne 0 ] && { echo "断言失败"; exit 5; }
 
+# 0 档耳机电流声对策(照 Dev/notes/tips-miyoo-0档耳机电流声.md 的自测建议)。
+echo "== 5b) 0 档通路对策 =="
+MU_OFFSCREEN=1 $PY - <<'PY'
+import sys, time
+sys.path.insert(0, ".")
+from ui import app as appmod
+
+def must(cond, msg):
+    if not cond:
+        print("   !!", msg); sys.exit(1)
+
+class FakePlayer:
+    def __init__(self, mute_ok=True):
+        self.mute = None
+        self.calls = []
+        self.mute_ok = mute_ok
+    def alive(self):
+        return True
+    def set_mute(self, v):
+        self.calls.append(("mute", v))
+        if self.mute_ok:
+            self.mute = v
+        return self.mute_ok
+
+a = appmod.App(use_player=False)
+a.library.videos = []; a.library.by_folder = {}
+a._ensure_data()
+a.use_player = True             # 绕开“没播放器就什么都不做”的门
+a._save_settings = lambda: None
+writes = []
+a._amixer_set = lambda name, value: (writes.append((name, value)), True)[1]
+
+# 真机事实:检测脚节点、当前通路读数(只读不写)
+must(a._hpdet_node and a._hpdet_node.startswith("/sys/class/gpio/gpio"),
+     "耳机检测脚节点没找到: %r" % (a._hpdet_node,))
+must(appmod._hp_det_in(a._hpdet_node) in (True, False),
+     "检测脚读不出电平(应 0=插着 / 1=拔出): %r" % (appmod._hp_det_in(a._hpdet_node),))
+path = a._read_playback_path()
+must(path is not None and 0 <= path <= 10, "读 Playback Path 异常: %r" % (path,))
+print("   通路读数 OK (%s;检测脚 %s=%s)" % (
+    path, a._hpdet_node, appmod._hp_det_in(a._hpdet_node)))
+
+# 挂接点必须齐全(离屏跑不到主循环,所以静态校源码)
+_src = open("ui/app.py", encoding="utf-8").read()
+_seg = _src[_src.index("def _tick("):_src.index("def _heartbeat(")]
+must("self._watch_output(now)" in _seg,
+     "_tick 里没挂 _watch_output → 0 档只能等按音量键后才被接住")
+must(set(("_path_t", "_path_due")) <= set(appmod.App._SHIFT_T),
+     "_SHIFT_T 没包含通路计时 → 待机醒来会把旧时刻当成已过期")
+a.settings["volume"] = 50; a.player = None; a._path_due = 0.0
+a.change_volume(5)
+must(a.settings["volume"] == 55 and a._path_due > time.time(),
+     "change_volume 没安排按键后的延迟核对(volume=%s due=%s)" % (
+         a.settings["volume"], a._path_due))
+print("   挂接点 OK (_tick / _SHIFT_T / change_volume)")
+
+_orig = appmod._hp_det_in
+try:
+    # 1 插着耳机 + 通路 OFF → 先静音再写回 HP(3)
+    appmod._hp_det_in = lambda node: True
+    p = FakePlayer(); a.player = p; a._zero_fix = False
+    a._fix_zero_output(appmod.App.PATH_OFF)
+    must(a._zero_fix is True and p.mute is True,
+         "插着耳机+OFF 应接管并静音(zero_fix=%s mute=%s)" % (a._zero_fix, p.mute))
+    must(writes[-1] == ("Playback Path", 3), "应写回 HP(3),实际 %r" % (writes[-1:],))
+    must(p.calls[0] == ("mute", True), "顺序必须是先静音再开通路: %r" % (p.calls,))
+    # 2 没插耳机 + OFF → 什么都不写、不静音
+    w0 = len(writes); q = FakePlayer(); a.player = q; a._zero_fix = False
+    appmod._hp_det_in = lambda node: False
+    a._fix_zero_output(appmod.App.PATH_OFF)
+    must(len(writes) == w0 and q.mute is None and a._zero_fix is False,
+         "没插耳机时不该接管: writes=%r mute=%r" % (writes[w0:], q.mute))
+    # 3 没插耳机但上一轮接管过(刚拔掉)→ 写回 OFF 并解除静音
+    q2 = FakePlayer(); q2.mute = True; a.player = q2; a._zero_fix = True
+    a._fix_zero_output(appmod.App.PATH_OFF)
+    must(writes[-1] == ("Playback Path", 0), "应把通路交回 OFF,实际 %r" % (writes[-1],))
+    must(a._zero_fix is False and q2.mute is False, "交回系统后应解除静音")
+    # 4 静音写不进去 → 不许动通路(否则漏音)
+    w1 = len(writes); r = FakePlayer(mute_ok=False)
+    r.set_mute = lambda v: False
+    appmod._hp_det_in = lambda node: True
+    a.player = r; a._zero_fix = False
+    a._fix_zero_output(appmod.App.PATH_OFF)
+    must(len(writes) == w1 and a._zero_fix is False,
+         "静音失败时不得写通路: writes=%r" % (writes[w1:],))
+    # 5 通路已被系统恢复 → 解除上一轮的静音
+    s = FakePlayer(); s.mute = True; a.player = s; a._zero_fix = True
+    a._fix_zero_output(3)
+    must(a._zero_fix is False and s.mute is False, "通路恢复后应解除静音")
+    # 6 检测脚读不到 → 不敢乱开通路
+    u = FakePlayer(); a.player = u; a._zero_fix = False; w2 = len(writes)
+    appmod._hp_det_in = lambda node: None
+    a._fix_zero_output(appmod.App.PATH_OFF)
+    must(len(writes) == w2 and a._zero_fix is False and u.mute is None,
+         "读不到检测脚时应该什么都不做")
+finally:
+    appmod._hp_det_in = _orig
+    a.player = None
+print("   0 档通路对策 6 组断言 OK")
+PY
+[ $? -ne 0 ] && { echo "0 档对策断言失败"; exit 5; }
+
 echo "== 6) 逐屏英文审计 =="
 MU_OFFSCREEN=1 $PY - <<'PY'
 import re, sys

@@ -215,7 +215,9 @@ class LibmpvPlayer:
 
     def __init__(self, volume=70, logger=None, hwdec="no"):
         self.log = logger
-        self.volume = int(volume)
+        # self.volume 走用户刻度 0-100(界面/settings 同一套数),
+        # 送 mpv 的 0-130 由 config.vol_to_engine 换算,别在这里夹 130。
+        self.volume = max(0, min(config.VOL_MAX, int(volume)))
         # 用户设的是友好模式(auto/hw/no),映射到 mpv 的 hwdec 字符串。
         self.hwdec_mode = hwdec or "auto"
         self.hwdec = config.HWDEC_MAP.get(self.hwdec_mode, self.hwdec_mode or "auto")
@@ -281,8 +283,8 @@ class LibmpvPlayer:
             ("idle", "yes"),
             ("force-window", "no"),
             ("osd-level", "0"),                # UI 由我们画,别把 mpv 的进度条烧进帧
-            ("volume", str(self.volume)),
-            ("volume-max", "130"),
+            ("volume", str(config.vol_to_engine(self.volume))),
+            ("volume-max", str(config.VOL_ENGINE_MAX)),
             ("hwdec", self.hwdec),
             ("sub-auto", "fuzzy"),
             ("sub-file-paths", ":".join(config.SUB_DIR_NAMES)),
@@ -566,8 +568,9 @@ class LibmpvPlayer:
         self._cmd("seek", "%+.3f" % float(delta), "relative", "exact")
 
     def set_volume(self, v):
-        self.volume = max(0, min(130, int(v)))
-        self._set("volume", self.volume)
+        """v 是用户刻度 0-100;返回存下的用户刻度(不是 mpv 刻度)。"""
+        self.volume = max(0, min(config.VOL_MAX, int(v)))
+        self._set("volume", config.vol_to_engine(self.volume))
         return self.volume
 
     def set_hwdec(self, mode):

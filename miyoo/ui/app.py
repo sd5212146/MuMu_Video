@@ -157,6 +157,65 @@ BL_NODE = _find_backlight()
 DISP_DEV = "" if BL_NODE else _find_disp_dev()
 BL_KIND = "file" if BL_NODE else ("disp" if DISP_DEV else "")
 
+# ---- 0 档耳机电流声对策(2026-12-22 音乐版真机定案,详见
+# Dev/notes/tips-miyoo-0档耳机电流声.md)----
+# 机身音量按到 0 时 keymon 不是把增益压到 0,而是 `amixer cset numid=2 0`
+# 把 Playback Path 整个切成 OFF;通道一断耳机那根线就浮空 → 吱吱响。
+# 我们只在「插着耳机 + 通路 OFF」时接管(先静音再把通路写回 HP),外放不动。
+HP_DET_PINS = "/sys/firmware/devicetree/base/pinctrl/headphone/hp-det/rockchip,pins"
+
+
+def _find_hp_det_node():
+    """找耳机检测脚的 sysfs 读数节点(本机 = /sys/class/gpio/gpio150/value),找不到 None。
+    这台机器的插入上报**不走内核 jack/extcon**(实测插拔时 extcon 恒 0、input 层
+    一个事件也没有),厂商程序是自己轮询这根 GPIO 再改混音器的。
+    `rockchip,pins` 是大端 u32 数组:[0]=bank、[1]=pin(本机实测 4/22 → 4*32+22=150)。
+    ⚠ 第二项是**裸的 pin 号**,不是 `(pin<<8)|func`;也别用 `od -tu4` 看(小端会误读)。
+    只读已经 export 好的节点(开机就导出了),不自己 export —— 免得给系统留副作用。"""
+    try:
+        with open(HP_DET_PINS, "rb") as f:
+            raw = f.read()
+        if len(raw) < 8:
+            return None
+        base = int.from_bytes(raw[0:4], "big") * 32      # bank
+        second = int.from_bytes(raw[4:8], "big")         # pin(本机=22)
+        for cand in (second, second >> 8):
+            node = "/sys/class/gpio/gpio%d/value" % (base + cand)
+            if cand and os.path.exists(node):
+                return node
+    except OSError:
+        pass
+    return None
+
+
+def _hp_det_in(node):
+    """读检测脚判耳机在不在:True=插着 False=没插 None=读不到。
+    ⚠ 极性(设备实测):电平 0 才代表插着。"""
+    try:
+        with open(node) as f:
+            v = f.read().strip()
+    except OSError:
+        return None
+    if v == "0":
+        return True
+    if v == "1":
+        return False
+    return None
+
+
+def _amixer_value(out):
+    """取 `amixer cget` 输出里的 `: values=N`(整数控制)。拿不到 None。
+    cget 只印一个控制,`: values=` 就是最后一行,不用管 `amixer contents`
+    里那个坑(ENUM 的值要跨过一串 `; Item #n` 才找得到)。"""
+    for ln in out.splitlines():
+        s = ln.strip()
+        if s.startswith(": values="):
+            try:
+                return int(s[len(": values="):].split(",")[0])
+            except ValueError:
+                return None
+    return None
+
 
 class Playlist:
     """当前队列:同一目录的视频按名字排序,支持循环/单集重播。"""
@@ -320,6 +379,12 @@ class App:
         self._lid_t = 0.0
         self._bl_off = False
         self._bl_saved = None
+        # 0 档耳机电流声对策的状态(见 _fix_zero_output)
+        self._hpdet_node = _find_hp_det_node()
+        self._hpdet_warned = False   # “找不到检测脚”只提示一次
+        self._zero_fix = False       # 正在用“播放器静音 + 通路保持”替代系统的关通道
+        self._path_t = 0.0           # 上次核对输出通路的时刻
+        self._path_due = 0.0         # 按键后要求提前核对一次的时刻
         self._state_t = 0.0
         self._running = True
 
@@ -361,6 +426,16 @@ class App:
                 n = 0
             if not 0 <= n < limit:
                 self.settings[key] = config.DEFAULT_SETTINGS.get(key, 0)
+        # 音量刻度迁移:旧版把播放器内部的 0-130 存进了 settings,现在存的是用户
+        # 百分比 0-100。>100 只可能是旧刻度写进来的 → 按比例映射(130→100);0-100
+        # 原样保留(用户看到的数字不变)。不写回也能跑,下次存设置时自然落新刻度。
+        try:
+            v = int(self.settings.get("volume", config.DEFAULT_SETTINGS["volume"]))
+        except (TypeError, ValueError):
+            v = config.DEFAULT_SETTINGS["volume"]
+        if v > config.VOL_MAX:
+            v = int(round(v * config.VOL_MAX / float(config.VOL_ENGINE_MAX)))
+        self.settings["volume"] = max(0, min(config.VOL_MAX, v))
 
     def _save_settings(self):
         try:
@@ -649,14 +724,113 @@ class App:
             self.seek_rel(step if self._ff_dir == "RIGHT" else -step)
 
     def change_volume(self, delta):
+        # 用户刻度 0-100(百分比);播放器内部的 0-130 由后端自己换算
         v = int(self.settings.get("volume", 70)) + int(delta)
-        v = max(0, min(130, v))
+        v = max(0, min(config.VOL_MAX, v))
         self.settings["volume"] = v
         if self.player:
             self.player.set_volume(v)
-        self._toast(tr("音量 %d", v), 1.2)
+        self._toast(tr("音量 %d%%", v), 1.2)
         self._show_ctrl()
         self._save_settings()
+        # 不按下的瞬间写通路 —— keymon 收到同一个音量键也会写一次 OFF,
+        # 两次“关→开”切换就是两声刺啦。只留一个延迟核对。
+        self._path_due = time.time() + self.PATH_KEY_DELAY
+
+    # ---- 0 档耳机电流声对策(MIYOO 专属;外放本来就正常,一律不动)----
+    PATH_CTRL_NAME = "Playback Path"
+    PATH_OFF = 0            # 本机候选表实测:0=OFF 1=RCV 2=SPK 3=HP 4=HP_NO_MIC …
+    PATH_SPEAKER = 2
+    PATH_HEADPHONE = 3
+    PATH_POLL_T = 2.0       # 定期核对通路的间隔(一次 amixer ~12ms,别太密)
+    PATH_KEY_DELAY = 0.25   # 按键后等多久再读(给 keymon 留出写 ALSA 的时间)
+
+    def _amixer_set(self, name, value):
+        """按控制名写 ALSA(本机 root 可写,不写死 numid,换固件编号也不会失效)。
+        ⚠ 越界值会被 amixer 静默截断到最大项,所以只允许传已知合法档位。"""
+        try:
+            import subprocess
+            r = subprocess.run(["amixer", "cset", "name='%s'" % name, str(value)],
+                               capture_output=True, text=True, timeout=3)
+            return r.returncode == 0
+        except Exception as e:
+            logger.error("写 ALSA 控制失败", e)
+            return False
+
+    def _read_playback_path(self):
+        """读 ALSA 的 Playback Path(0=OFF 2=喇叭 3=耳机)。读不到 None。
+        用 `cget` 只拿这一个控制:与 `contents` 一样 ~12ms,但不会被
+        前面那些 BOOL 控制的 `: values=on` 带坑。"""
+        try:
+            import subprocess
+            out = subprocess.run(["amixer", "cget", "name='%s'" % self.PATH_CTRL_NAME],
+                                 capture_output=True, text=True, timeout=3).stdout
+        except Exception as e:
+            logger.error("读 ALSA 通路失败", e)
+            return None
+        return _amixer_value(out)
+
+    def _apply_zero_mute(self):
+        """libmpv 是新实例时(启动 / 待机唤醒重建)把静音状态补回去 ——
+        它不记得上一轮设过 mute,而通路还由我们开着,不补就是漏音。"""
+        if self._zero_fix and self.player and self.player.alive():
+            self.player.set_mute(True)
+
+    def _fix_zero_output(self, path):
+        """path 是刚读到的 Playback Path。只在「插着耳机 + 通路被 keymon 关成 OFF」
+        时接管:先让播放器静音、再把通路写回 HP(3)。其它情况什么都不动。
+        ⚠ 顺序不能反:“通路开着 + SPK Volume=0”并不静音,先开通路会漏出
+          一小下声音(音乐版实测:用户听到的是“从 4% 按到 0% 音量往上跳一下”)。
+        ⚠ 没插耳机(外放)别接管 —— 外放的 OFF 是真静音且无噪声,系统原样才对。"""
+        if path is None or not self.use_player:
+            return
+        live = bool(self.player and self.player.alive())
+        if path != self.PATH_OFF:
+            if self._zero_fix:              # 通路已被系统恢复 → 解除我们的静音
+                self._zero_fix = False
+                if live:
+                    self.player.set_mute(False)
+                logger.log("通路已恢复(%d) → 解除 0 档静音" % path)
+            return
+        in_hp = _hp_det_in(self._hpdet_node) if self._hpdet_node else None
+        if in_hp is False:                  # 没插耳机:外放本来就没这毛病
+            if self._zero_fix:              # 上一轮接管过(比如刚拔了耳机)
+                if self._amixer_set(self.PATH_CTRL_NAME, self.PATH_OFF):
+                    self._zero_fix = False
+                    if live:
+                        self.player.set_mute(False)
+                    logger.log("0 档且没插耳机 → 交回系统静音")
+                else:
+                    logger.log("0 档:写回 OFF 失败,继续自己接管(别让通路悬着)")
+            return
+        if in_hp is None:                   # 检测脚读不到:不敢乱开通路
+            if not self._hpdet_warned:
+                self._hpdet_warned = True
+                logger.log("找不到耳机检测脚,0 档电流声对策跳过")
+            return
+        if not live:
+            # 播放器不在,静音无从保证 —— 开通路只会漏音,不如留着系统的 OFF
+            return
+        if not self._zero_fix:
+            if not self.player.set_mute(True):
+                logger.log("0 档:静音没写进去,本轮不动通路(否则会漏音)")
+                return
+            self._zero_fix = True
+            logger.log("0 档 → 播放器静音 + 通路保持(消电流声)")
+        if self._amixer_set(self.PATH_CTRL_NAME, self.PATH_HEADPHONE):
+            logger.log("通路被系统关成 OFF(0 档) → 恢复为 HP(3)")
+
+    def _watch_output(self, now):
+        """定期核对输出通路。不能只在音量键后读:在启动器里改音量、待机前后
+        被重置、漏收按键,都会让 0 档出现而不经过 change_volume。"""
+        if not self.use_player or config.OFFSCREEN:
+            return
+        due = bool(self._path_due) and now >= self._path_due
+        if not due and now - self._path_t < self.PATH_POLL_T:
+            return
+        self._path_due = 0.0
+        self._path_t = now
+        self._fix_zero_output(self._read_playback_path())
 
     def cycle_speed(self, step=1):
         i = max(0, min(len(SPEEDS) - 1, self._speed_idx + step))
@@ -973,6 +1147,8 @@ class App:
         if self.video and self._loaded and now - getattr(self, "_state_t", 0) > 10.0:
             self._state_t = now
             self._save_state()
+        # 定期核对输出通路(0 档耳机电流声对策,见 _fix_zero_output)
+        self._watch_output(now)
         self._heartbeat(now)
         self._maybe_thumbs()
 
@@ -2015,7 +2191,7 @@ class App:
         if r.get("multi"):
             return -1
         if key == "volume":
-            # settings 里存的是音量数值(0..130),候选列表是台阶下标 ——
+            # settings 里存的是用户音量(0..100),候选列表是台阶下标 ——
             # 必须换算成下标,不能把数值直接当索引用。
             try:
                 v = int(self.settings.get(key, 70))
@@ -2505,7 +2681,7 @@ class App:
     # 唤醒后要整体后移的墙钟字段,否则看门狗会把“睡了半小时”当成播放停滞
     _SHIFT_T = ("_loaded_at", "_stall_since", "_kick_at", "_state_t",
                 "_ctrl_until", "_exit_at", "status_until", "_fps_t",
-                "_last_tick", "_seek_at")
+                "_last_tick", "_seek_at", "_path_t", "_path_due")
 
     def _after_standby(self, slept, playing):
         logger.log("已唤醒(睡了 %.0fs)" % slept)
@@ -2540,6 +2716,8 @@ class App:
             if not ok:
                 logger.error("重建 libmpv 失败: %s" % info)
                 return
+        # 重建出来的 mpv 不记得我们的 0 档静音(而通路还由我们开着)→ 补回去
+        self._apply_zero_mute()
         pos = self._f_pos or 0.0
         self._resume_pos = pos
         self._resume_path = cur.path
@@ -3471,7 +3649,8 @@ class App:
                 color="#c3cad6", anchor="rm")
 
     # ---------- 设置页 ----------
-    VOLS = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130]
+    # 候选行就是用户看到的百分比(上限不是播放器的 130,那层刻度不外露)
+    VOLS = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
 
     def _setting_groups(self):
         return [
@@ -3491,7 +3670,7 @@ class App:
             ]},
             {"key": "play", "name": "播放设置", "icon": "play", "rows": [
                 {"key": "volume", "label": "音量", "kind": "cycle",
-                 "opts": [str(v) for v in self.VOLS]},
+                 "opts": ["%d%%" % v for v in self.VOLS]},
                 {"key": "speed_idx", "label": "默认倍速", "kind": "cycle",
                  "opts": list(SPEED_NAMES)},
                 {"key": "aspect", "label": "默认画面比例", "kind": "cycle",

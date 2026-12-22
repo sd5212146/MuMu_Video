@@ -30,6 +30,12 @@ LIBDIR = os.environ.get("CEDAR_LIB", "/userdata/mu_video/cedar/lib")
 
 _FCDIR = os.environ.get("CEDAR_FC", "/userdata/mu_video/cedar/fc")
 
+# 音量刻度:上层(app/settings/UI)一律是用户刻度 0-100,与 core.config.VOL_MAX 同源;
+# TPlayer 只吃 0-40(ref_tplayer.c TPlayerSetVolume 上限)。本模块不 import config
+# (probe 脚本会把它当顶层模块直接加载),所以刻度在本地声明一份。
+VOL_USER_MAX = 100
+VOL_TP_MAX = 40
+
 
 def _ffmpeg_env():
     """ffprobe 子进程的干净环境:只给 fc(fontconfig),不继承父进程 LD_LIBRARY_PATH
@@ -180,7 +186,7 @@ class TPlayerPlayer:
 
     def __init__(self, volume=70, logger=None, hwdec="no"):
         self.log = logger
-        self.volume = int(volume)
+        self.volume = max(0, min(VOL_USER_MAX, int(volume)))
         self.hwdec_mode = hwdec or "auto"
         self.lib = None
         self._p = None              # TPlayer*
@@ -261,7 +267,7 @@ class TPlayerPlayer:
             lib.TPlayerSetSubtitleDisplay(p, C.c_bool(False))
         except Exception as e:
             self._warn("vdisp", e)
-        # 音量:app 用 0-130(mpv 刻度),TPlayer 只吃 0-40
+        # 音量:app 侧是用户刻度 0-100,TPlayer 只吃 0-40(换算见 set_volume)
         # ⚠ 必须先把 ok 置起来:set_volume 内部靠 alive() 判断,放前面会被直接跳过
         self.ok = True
         self._disable_disp_layer()
@@ -871,11 +877,11 @@ class TPlayerPlayer:
         return 0.0
 
     def set_volume(self, v):
-        """app 刻度 0-130 → TPlayer 0-40(ref_tplayer.c TPlayerSetVolume 上限 40)。"""
-        self.volume = max(0, min(130, int(v)))
+        """用户刻度 0-100 → TPlayer 0-40(ref_tplayer.c TPlayerSetVolume 上限 40)。"""
+        self.volume = max(0, min(VOL_USER_MAX, int(v)))
         if not self.alive():
             return self.volume
-        tp = int(round(self.volume * 40 / 130.0))
+        tp = int(round(self.volume * VOL_TP_MAX / float(VOL_USER_MAX)))
         try:
             self._ctl("SetVolume", self.lib.TPlayerSetVolume(self._p, C.c_int(tp)),
                       "app=%d tp=%d" % (self.volume, tp))

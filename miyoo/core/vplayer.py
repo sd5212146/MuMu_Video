@@ -215,7 +215,9 @@ class LibmpvPlayer:
 
     def __init__(self, volume=70, logger=None, hwdec="no"):
         self.log = logger
-        self.volume = int(volume)
+        # self.volume 走用户刻度 0-100(界面/settings 同一套数),
+        # 送 mpv 的 0-130 由 config.vol_to_engine 换算,别在这里夹 130。
+        self.volume = max(0, min(config.VOL_MAX, int(volume)))
         # 用户设的是友好模式(auto/hw/no),映射到 mpv 的 hwdec 字符串。
         # 已是 mpv 值(如 rkmpp-copy)则直接用。
         self.hwdec_mode = hwdec or "auto"
@@ -282,8 +284,8 @@ class LibmpvPlayer:
             ("idle", "yes"),
             ("force-window", "no"),
             ("osd-level", "0"),                # UI 由我们画,别把 mpv 的进度条烧进帧
-            ("volume", str(self.volume)),
-            ("volume-max", "130"),
+            ("volume", str(config.vol_to_engine(self.volume))),
+            ("volume-max", str(config.VOL_ENGINE_MAX)),
             ("hwdec", self.hwdec),
             ("sub-auto", "fuzzy"),
             ("sub-file-paths", ":".join(config.SUB_DIR_NAMES)),
@@ -568,9 +570,15 @@ class LibmpvPlayer:
         self._cmd("seek", "%+.3f" % float(delta), "relative", "exact")
 
     def set_volume(self, v):
-        self.volume = max(0, min(130, int(v)))
-        self._set("volume", self.volume)
+        """v 是用户刻度 0-100;返回存下的用户刻度(不是 mpv 刻度)。"""
+        self.volume = max(0, min(config.VOL_MAX, int(v)))
+        self._set("volume", config.vol_to_engine(self.volume))
         return self.volume
+
+    def set_mute(self, val):
+        """静音开关(与 volume 独立)。返回是否真的写进去 —— 调用方要拿它
+        决定能不能接着去开 ALSA 通路(没静音就开通路 = 漏音)。"""
+        return self._set("mute", "yes" if val else "no") >= 0
 
     def set_hwdec(self, mode):
         """运行时切换解码方式。mode 是友好值(auto/hw/no);mpv 支持热改 hwdec,

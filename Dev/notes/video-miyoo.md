@@ -106,6 +106,43 @@ libx265 2.6MB、libdb-5.3 1.6MB。它们都是 DT_NEEDED,直接删会 dlopen 失
 
 ## 会话记录(倒序)
 
+### 2026-12-22(按 tips 上「0 档耳机电流声」对策;已部署 MIYOO + 自检 PASS)
+
+- 用户要求:按 `Dev/notes/tips-miyoo-0档耳机电流声.md`(音乐版真机定案)把视频版也修上。
+- 改动(只 miyoo,不动 h700):
+  · `core/vplayer.py` 加 `set_mute(val)`(mpv 的 `mute` 属性,返回 `_set(...) >= 0`)。
+  · `ui/app.py`:模块级 `_find_hp_det_node / _hp_det_in / _amixer_value`;
+    App 加 `PATH_*` 常量与 `_amixer_set / _read_playback_path / _apply_zero_mute /
+    _fix_zero_output / _watch_output`;`__init__` 加 5 个状态字段(`_hpdet_node` 等);
+    挂接:`change_volume` 尾 → `_path_due = now + 0.25`、`_tick` → `_watch_output(now)`、
+    `_after_standby` 重建后 → `_apply_zero_mute()`、`_SHIFT_T` += `_path_t/_path_due`。
+- 与 tips 的差异(自己量过的):读通路用 `amixer cget name='Playback Path'` 而不是
+  `contents` —— 两者在机器上都 ~12ms(cget 11.5 / contents 11.8),但 `contents` 首行是
+  BOOL 控制(`: values=on`),简单解析会读错;cget 只印一个控制,`: values=` 就是结果。
+  `_fix_zero_output` 额外门控:播放器不在(`not live`)时不动通路(静音无从保证 = 漏音)。
+- 上机实测事实:gpio150 节点在、当前值 `0`(耳机插着);`cget` 读出 `Playback Path=3(HP)`, `SPK Volume=28`。
+- `check_video_miyoo.sh` 新增 `== 5b) 0 档通路对策 ==`(6 组断言 + 真机检测脚/读数 +
+  挂接点源码校 + `_amixer_set` 打桩不写设备)。部署 `deploy_video_miyoo.ps1` 后整支自检
+  → **VERDICT: PASS**(含旧有 7 步;英文残留 0)。
+- 未改 `VERSION`(仍 0.3.3a,三端统一约定);待用户戴耳机按到 0 档做听觉判定。
+
+### 2026-12-22(音量上限对外改 0-100,130 那层刻度藏进后端;与 H700 同改)
+
+- 用户报 MIYOO/H700 音量上限 130 对用户不友好 → 现在界面与 `settings["volume"]`
+  一律 0-100 百分比(候选行 `VOLS = 0,10..100`、toast `音量 %d%%`)。
+- `core/config.py` 新增 `VOL_MAX=100 / VOL_ENGINE_MAX=130 / vol_to_engine()`;
+  `core/vplayer.py` 的 `self.volume`/`set_volume()` 改成用户刻度,写 mpv 时才换算
+  (`volume-max` 仍 130 → 100% 的顶格响度与旧版一致)。
+- 旧配置(0-130)在 `_load_settings()` 里兼容:>100 按比例映射(130→100),其余夹范围。
+- 本地静态:`py_compile` 通过,换算与 `tr()` 已单点核对;完整结论见 `video-h700.md`
+  的「音量刻度」小节。
+- **已部署 + 上机验证**(用户要求部署):`deploy_video_miyoo.ps1` → v0.3.3a 到
+  `/mnt/sdcard/App/MuMuVideo`(rkmpp bundle 同尺寸会跳过重传);常规自检与专项探针都 PASS:
+  `check_video_miyoo.sh` → **VERDICT: PASS**(110 个视频/12 页离屏渲染/音量键设备
+  /dev/input/event0/英文残留 0),专项探针 `Dev/_scratch/probe/vol_scale_miyoo.sh`
+  → **VERDICT: PASS**(刻度换算/越界夹位/11 档候选/旧值迁移)——探针把
+  `_save_settings` 打桩置空,设备 `settings.json` 没被写。
+
 ### 2026-12-20 晚(修: 播放时按音量键无提示、设置页音量数值不同步)
 
 - **用户反馈**:MIYOO 播放时音量键能调但没有 H700 那样的提示(OSD),设置页音量数值
