@@ -26,9 +26,12 @@
 ## 2.5 线上仓库
 
 - GitHub:`https://github.com/sd5212146/MuMu_Video`(public,默认分支 `main`,GPL-2.0+)。
-- Release:`https://github.com/sd5212146/MuMu_Video/releases/tag/v0.3.1`,tag `v0.3.1` 指向 `0514739`,
-  三个 zip 已作为附件上传(H700 2.35MB / MIYOO 38.34MB / Android 26.59MB),**发布包不进 git 历史**。
-  重跑脚本:`powershell -File Dev\_scratch\gh_release.ps1`(存在则复用,不会重复建)。
+- 最新 Release:**`v0.3.3c`**(H700 + MIYOO:tag 指向 `6b0607b`,release id `492160716`,
+  附件 `MuMuVideo-H700.v0.3.3c.zip` 3.70MB / `MuMuVideo-MIYOO.v0.3.3c.zip` 39.41MB,
+  sha256 前16 `7dce932d62007968` / `0e460bc448031639`)。安卓仍看 **`v0.3.3a`**
+  (`MuMuVideo-Android.v0.3.3a.zip` 27.36MB)。发布包不进 git 历史。
+  重跑/发新版的脚本:`Dev\tools\gh_release.ps1`(改 tag/title/assetGlob 与 `Dev\_scratch\release_body.md`;
+  存在则复用同 tag 的 release,不会重复建);发完用 `Dev\_scratch\probe\gh_check_33c.ps1` 同款思路验 digest。
 - 注意:`Dev/tools/UPDATE.md` 版本线停在 v0.2.2,**已过期**;准确的 0.3.x 变更以随包 `Updata.txt` 为准。
 - 远端 `origin` 已配好;推送**必须走代理**,仓库级已写 `http.proxy=127.0.0.1:10808`(v2rayN 开着才有效)。
 - 提交身份是仓库级 noreply 邮箱,未动全局 git 配置。
@@ -47,9 +50,9 @@
 ## 4. 全局约定
 
 - **版本号**:任何一位不得出现数字 4(用户要求);`VERSION` 只在各平台
-  `core/config.py` 一处,出包脚本会拦。
-- **发布**:`Dev\release\` 只交压缩包,一次 release 一个 zip。
-  命名: `MuMuVideo-H700 v<版本>.zip` / `MuMuVideo-MIYOO v<版本>M.zip`。
+  `core/config.py` 一处,出包脚本会拦。当前 H700 / MIYOO `0.3.3c`,安卓 `0.3.3a`。
+- **发布**:`Dev\release\` 只交压缩包,一个版本每平台一个 zip。
+  命名: `MuMuVideo-H700 v<版本>.zip` / `MuMuVideo-MIYOO v<版本>.zip`(0.3.3 起 MIYOO 不再带 M 后缀)。
 - **收尾三步**:本地静态校验 → 部署 + 设备自检到 `VERDICT: PASS` →
   把结论写回**对应那份笔记**(事实类直接改小节,过程类倒序追加到该文件的「会话记录」)。
 - 本机 `python` 是 WindowsApps 占位程序(跑了没输出),一律用

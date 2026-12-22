@@ -600,19 +600,39 @@ Y 字幕   SELECT 音轨   MENU 画面比例   X 收藏   MENU_HOLD 退出
 
 ### 版本号约定
 
-视频包版本线(2026-12-21 起三端统一为 **v0.3.1**,不再带 M/A 后缀;当前 **v0.3.3**,
-三端统一 —— 中间 0.3.2a 是 MIYOO/安卓的 a 后缀小修、H700 仍 0.3.2;0.3.3 起重新收齐),
-遵守“各位不得出现数字 4”。
-`make_release.ps1`(音乐)与 `make_release_video.ps1`(视频)各自校验。
-`Dev\release\` 现在三个包并存:`MuMuPlayer v0.3.6.zip` + `MuMuPlayer-MIYOO v0.3.6M.zip`
-+ **`MuMuVideo v0.1.1.zip`**(20 条目 / 2.33 MB,含 sdl2.zip、pillow.tar.gz、
-libmpv.tar.gz 三个自举包)。出包后跑 `Dev/_scratch/build/verify_video_zip.py`
-(11 项:CRC / 无反斜杠 / 无 pyc / 关键条目 / LF / VERSION 对版 / Readme 首行
-对版 / 包内源码与本地逐文件 SHA1 一致 / 包体大小)。
+视频包版本线(2026-12-21 起三端统一为 **v0.3.1**,不再带 M/A 后缀;0.3.3 三端统一;
+0.3.3a 三端一起带 a 后缀;**当前 H700 / MIYOO v0.3.3c,安卓 v0.3.3a**——0.3.3c 是音量刻度 0-100
+与 MIYOO 0 档电流声修复,安卓无改动),遵守“各位不得出现数字 4”。
+`make_release_video.ps1`(H700)与 `make_release_video_miyoo.ps1`(MIYOO)各自校验 VERSION 不含 4。
+出包后跑 `Dev/_scratch/probe/verify_33c.py`(CRC / 无反斜杠 / 无 pyc / Readme 首行与 Updata /
+VERSION 对版 / 关键源码与 logo、icon 字节一致 / 新功能标记)。
+`Dev\release\` 当前:`MuMuVideo-H700 v0.3.3c.zip`(24 条 / 3.70 MB)+
+`MuMuVideo-MIYOO v0.3.3c.zip`(20 条 / 39.41 MB)+ `MuMuVideo-Android v0.3.3a.zip`(3 条 / 27.36 MB)。
 
 ---
 
 ## 会话记录(倒序)
+
+### 2026-12-22(v0.3.3c 出包发布:H700 + MIYOO;音量 0-100 + MIYOO 0 档电流声)
+
+- 用户要求:H700 和 MIYOO 打包、加后缀 c、推设备与 GitHub。
+- 版本:`h700/core/config.py` 与 `miyoo/core/config.py` VERSION `0.3.3a` → **`0.3.3c`**
+  (安卓保持 `0.3.3a` 不动);`readme-h700.txt` / `readme-miyoo.txt` 首行 → v0.3.3c;
+  `Dev/tools/README.md` 版本表与约定、根 `README.md`(中英:下载表/直链/安装步骤/新增 v0.3.3c 段)、
+  `Updata.txt` 新增 v0.3.3c 条、`gh_release.ps1`(tag `v0.3.3c` / title / assetGlob 只匹 c 包)。
+- 部署 + 自检:两台 `deploy_*.ps1` → 设备 `VERSION=0.3.3c`;
+  `check_video.sh` → **VERDICT: PASS**;`check_video_miyoo.sh` → **VERDICT: PASS**(含 5b 0 档断言;
+  当时耳机已拔:检测脚 False、通路 2(SPK)。)
+- 出包:`make_release_video.ps1` → `MuMuVideo-H700 v0.3.3c.zip`(24 条 3.70 MB);
+  `make_release_video_miyoo.ps1` → `MuMuVideo-MIYOO v0.3.3c.zip`(20 条 39.41 MB;
+  旧的 MIYOO 0.3.3a zip 被脚本自动清掉,Android 0.3.3a zip 保留)。
+- `Dev/_scratch/probe/verify_33c.py` → **VERDICT: PASS**(CRC/无反斜杠/无 pyc/Readme 首行 v0.3.3c/
+  Updata 条目/包内 config VERSION/源码与 logo、icon 字节一致/已含 0-100 音量表与 set_mute、
+  `_fix_zero_output`)。SHA256(前 16):H700 `7dce932d62007968` / MIYOO `0e460bc448031639`。
+- 提交 `6b0607b` 已 push origin/main;`gh_release.ps1` 新建 release **v0.3.3c**(id **492160716**,
+  `https://github.com/sd5212146/MuMu_Video/releases/tag/v0.3.3c`),两个 zip 上传成功;
+  API 核对附件 digest 与本地 SHA256 **MATCH**(`gh_check_33c.ps1`);`git fetch --tags` 已拿到 tag。
+- 未改安卓包与 v0.3.3a release(README 已注明安卓仍看 v0.3.3a 那一页)。
 
 ### 2026-12-22(音量上限对外改 0-100,130 那层刻度藏进后端;h700/miyoo 同改)
 

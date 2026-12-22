@@ -106,6 +106,17 @@ libx265 2.6MB、libdb-5.3 1.6MB。它们都是 DT_NEEDED,直接删会 dlopen 失
 
 ## 会话记录(倒序)
 
+### 2026-12-22(v0.3.3c 出包发布:H700 + MIYOO;MIYOO 本轮改动 = 音量 0-100 + 0 档电流声)
+
+- `miyoo/core/config.py` VERSION `0.3.3a` → **`0.3.3c`**（安卓仍 0.3.3a）;`readme-miyoo.txt` 首行同步。
+- `deploy_video_miyoo.ps1` → 设备 `VERSION = "0.3.3c"`;`check_video_miyoo.sh` → **VERDICT: PASS**
+  （含 5b 0 档断言;当时耳机已拔:检测脚 False / 通路 2(SPK)）。
+- `make_release_video_miyoo.ps1` → `MuMuVideo-MIYOO v0.3.3c.zip`（20 条 39.41 MB,
+  SHA256 前 16 `0e460bc448031639`）;`verify_33c.py` 过（Readme v0.3.3c / 包内含 set_mute、
+  `_fix_zero_output` / 字节与本地一致）。
+- 提交 `6b0607b` 已 push;Release **v0.3.3c**(id 492160716) 附件上传成功、digest 与本地
+  SHA256 MATCH。细节与 H700 侧看 `video-h700.md` 同名会话条。
+
 ### 2026-12-22(按 tips 上「0 档耳机电流声」对策;已部署 MIYOO + 自检 PASS)
 
 - 用户要求:按 `Dev/notes/tips-miyoo-0档耳机电流声.md`(音乐版真机定案)把视频版也修上。
