@@ -1,0 +1,218 @@
+#!/usr/bin/env python3
+"""Generate switch/source/i18n.c from h700/core/i18n.py's EN table + Switch extras.
+
+Keys are the Chinese literals used in the Switch C sources (compiled to the
+same UTF-8 bytes through \\uXXXX escapes). Nothing here is translated on the
+fly: i18n.c builds a static { zh, en } table and TR() looks up g_lang==1.
+
+Usage: C:\\python-3.13.3\\python.exe Dev/tools/gen_switch_i18n.py
+"""
+import ast
+import os
+import re
+import sys
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+SRC_PY = os.path.join(ROOT, "h700", "core", "i18n.py")
+OUT_C = os.path.join(ROOT, "switch", "source", "i18n.c")
+
+# Switch-only strings (new or adapted from the H700 text)
+EXTRA = {
+    # splash subtitle
+    "MuMu 视频 · Switch 版": "MuMu Video · Switch",
+    # storage label
+    "SD卡": "SD Card",
+    # decoder description (Switch uses NVDEC / CPU inside one ffmpeg pipeline)
+    "硬解用 NVDEC,软解用 CPU;切换后下次播放生效":
+        "HW: NVDEC; SW: CPU; takes effect on next playback",
+    "硬解用 NVDEC,软解用 CPU": "HW: NVDEC; SW: CPU",
+    # option label for the fixed Switch screen mode
+    "1280×720  Switch 固定": "1280×720  Switch fixed",
+    # key hints / help labels used by the Switch build
+    "回视频库": "Library",
+    "回小窗": "Mini view",
+    "出小窗": "Mini view",
+    "选元素": "Select",
+    "切页": "Page",
+    "进入": "Open",
+    "执行": "Run",
+    "选分组": "Group",
+    "回分组": "Groups",
+    "退出设置": "Exit",
+    "控件": "Controls",
+    "执行/继续": "Run/Resume",
+    "回小窗/返回": "Mini/Back",
+    # Switch-specific guide / toast lines
+    "长按 ZL+ZR": "Hold ZL+ZR",
+    "长按 ZL+ZR 退出程序": "Hold ZL+ZR to quit",
+    "触屏": "Touch",
+    "点按画面/按钮/进度条": "Tap video / buttons / seek bar",
+    "拖动列表可滚动": "Drag lists to scroll",
+    "返回上级": "Back one level",
+    "ZL/ZR": "ZL/ZR",
+    "L/R": "L/R",
+    "L3": "L3",
+    "+": "+",
+    "-": "-",
+    "菜单键": "MENU",
+    "触摸/按键均可操作": "Touch or buttons",
+    "播放时按住 ZL+ZR": "Hold ZL+ZR while playing",
+    # subtitle & misc Switch strings
+    "字幕暂未支持": "Subtitles not supported yet",
+    "该字幕轨是图片字幕,暂不支持": "Bitmap subtitle track not supported yet",
+    "已切换字幕轨": "Subtitle track switched",
+    "已切换音轨": "Audio track switched",
+    "字幕轨": "Subtitle track",
+    "无字幕": "No subtitles",
+    "外挂字幕": "External subtitle",
+    "该视频没有音轨": "No audio track in this video",
+    "切换解码方式需重新开始播放": "Decoder change applies from the next playback",
+    "正在加载…": "Loading…",
+    "音量 0%": "Volume 0%",
+    "已隐藏控件": "Controls hidden",
+    "解码失败": "Decode failed",
+    # Switch-only extras found by audit_switch_i18n.py
+    "-3.0 秒": "-3.0 s",
+    "-2.0 秒": "-2.0 s",
+    "-1.0 秒": "-1.0 s",
+    "+1.0 秒": "+1.0 s",
+    "+2.0 秒": "+2.0 s",
+    "+3.0 秒": "+3.0 s",
+    "GBK 简体": "GBK (Simplified)",
+    "Big5 繁体": "Big5 (Traditional)",
+    "日文": "Japanese",
+    "西欧": "Western",
+    "播放/暂停": "Play/Pause",
+    "选项": "Item",
+    "确认": "OK",
+    "把视频放进 SD 卡的 video 目录后重新扫描":
+        "Put videos in the video folder on the SD card, then rescan",
+    "←→ 快进退,↑↓ 音量": "←→ seek, ↑↓ volume",
+    "←→ 快进退": "←→ seek",
+    "画面比例": "Aspect",
+    "全屏 / 小窗": "Fullscreen / Mini",
+    "记住位置": "Resume",
+    "触屏与退出": "Touch & Quit",
+    "拖动": "Drag",
+    "触摸/按键": "Touch / buttons",
+    "列表可上下滚动": "Drag lists to scroll",
+    "均可操作": "Both work",
+    "%+d 秒": "%+d s",
+    "图片": "Image",
+    "初始化网络…": "Starting network…",
+}
+
+
+def cesc(s):
+    out = []
+    for ch in s:
+        o = ord(ch)
+        if ch == '\\':
+            out.append('\\\\')
+        elif ch == '"':
+            out.append('\\"')
+        elif ch == '\n':
+            out.append('\\n')
+        elif ch == '\t':
+            out.append('\\t')
+        elif o < 128:
+            out.append(ch)
+        elif o <= 0xFFFF:
+            out.append('\\u%04x' % o)
+        else:
+            out.append('\\U%08x' % o)
+    return '"' + ''.join(out) + '"'
+
+
+def load_en():
+    src = open(SRC_PY, encoding="utf-8").read()
+    m = re.search(r"^EN = \{", src, re.M)
+    start = m.start() + len("EN = ")
+    depth = 0
+    i = start
+    in_str = None
+    while i < len(src):
+        c = src[i]
+        if in_str:
+            if c == '\\':
+                i += 2
+                continue
+            if c == in_str:
+                in_str = None
+        elif c in "\"'":
+            in_str = c
+        elif c == '#':
+            j = src.find('\n', i)
+            i = j if j >= 0 else len(src)
+            continue
+        elif c == '{':
+            depth += 1
+        elif c == '}':
+            depth -= 1
+            if depth == 0:
+                i += 1
+                break
+        i += 1
+    lit = src[start:i]
+    return ast.literal_eval(lit)
+
+
+def main():
+    en = load_en()
+    pairs = []
+    seen = set()
+    for k, v in en.items():
+        if k in seen:
+            print("dup in h700 EN:", k)
+        seen.add(k)
+        pairs.append((k, v))
+    for k, v in EXTRA.items():
+        if k not in seen:
+            seen.add(k)
+            pairs.append((k, v))
+
+    lines = []
+    lines.append("// MuMuVideo Switch - i18n table (generated by Dev/tools/gen_switch_i18n.py)")
+    lines.append("// Keys are the Chinese literals used in main.c; English values follow.")
+    lines.append("// Anything not listed falls back to the Chinese key.")
+    lines.append('#include "i18n.h"')
+    lines.append('#include <string.h>')
+    lines.append('')
+    lines.append('static int g_lang = 0;')
+    lines.append('')
+    lines.append('void i18n_set_lang(int idx) { g_lang = (idx == 1) ? 1 : 0; }')
+    lines.append('int  i18n_lang(void) { return g_lang; }')
+    lines.append('')
+    lines.append('static const char* EN[][2] = {')
+    for k, v in pairs:
+        lines.append('    { %s, %s },' % (cesc(k), cesc(v)))
+    lines.append('};')
+    lines.append('')
+    lines.append('const char* TR(const char* zh)')
+    lines.append('{')
+    lines.append('    if (g_lang != 1 || !zh) return zh;')
+    lines.append('    static int last = -1;')
+    lines.append('    static const char* last_in = NULL;')
+    lines.append('    static const char* last_out = NULL;')
+    lines.append('    if (last_in && zh == last_in) { /* fast path for repeated draws */')
+    lines.append('        return last_out;')
+    lines.append('    }')
+    lines.append('    int n = (int)(sizeof(EN) / sizeof(EN[0]));')
+    lines.append('    for (int i = 0; i < n; i++) {')
+    lines.append('        if (strcmp(EN[i][0], zh) == 0) {')
+    lines.append('            last = i; last_in = zh; last_out = EN[i][1];')
+    lines.append('            return EN[i][1];')
+    lines.append('        }')
+    lines.append('    }')
+    lines.append('    (void)last;')
+    lines.append('    last_in = zh; last_out = zh;')
+    lines.append('    return zh;')
+    lines.append('}')
+    lines.append('')
+    with open(OUT_C, "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(lines))
+    print("wrote %s: %d entries" % (OUT_C, len(pairs)))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

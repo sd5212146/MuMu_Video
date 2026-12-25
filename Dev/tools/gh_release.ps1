@@ -10,10 +10,10 @@ $ErrorActionPreference = 'Stop'
 $root      = 'e:\Program\MuMuVideo-Open'          # local repo root
 $owner     = 'sd5212146'                          # GitHub account
 $repo      = 'MuMu_Video'                         # repository name
-$tag       = 'v0.3.3c'                          # release tag
-$title     = 'MuMuVideo v0.3.3c (H700 + MIYOO)'
-$bodyFile  = 'Dev\_scratch\release_body.md'       # release notes, UTF-8, relative to $root
-$assetGlob = 'Dev\release\MuMuVideo-* v0.3.3c.zip'   # 本轮只发 H700 + MIYOO(安卓仍 0.3.3a,不动)
+$tag       = 'v0.3.3a'                          # release tag
+$title     = 'MuMuVideo v0.3.3a (Android + Switch)'
+$bodyFile  = 'Dev\_scratch\release_body_033a.md'  # release notes, UTF-8, relative to $root
+$assetGlob = 'Dev\release\MuMuVideo-Switch v0.3.3a.zip'   # 本轮只发 Switch(安卓附件已在 v0.3.3a)
 $proxy     = 'http://127.0.0.1:10808'             # set to '' if no proxy is needed
 # ======================================================
 

@@ -8,6 +8,7 @@
 | --- | --- | --- |
 | 视频播放器(H700) | `Dev/notes/video-h700.md` | **顶部 §9.0 = 硬解未来工作交接(TPlayer 方向,新会话先读)**;另含架构与性能实测、播放页模式机/按键/焦点机、主题、分页游标、坑 27-49、logo、发布、会话记录 |
 | 视频播放器(MIYOO) | `Dev/notes/video-miyoo.md` | 移植落地:探测事实、libmpv 卡点、既定移植路线 |
+| 视频播放器(Switch) | `Dev/notes/video-switch.md` | Switch libnx 移植:构建/推送/调试命令、按键映射、模块结构、与 H700 差异、待验证清单 |
 | 视频播放器(安卓) | `Dev/notes/device-android.md` | 工程与构建链、渲染四坑、虚拟像素、libVLC 用法、手柄、存储权限、**启动图标两层为何要按可见窗口反推(§11)**、会话记录 |
 | H700 这台机器 | `Dev/notes/device-h700.md` | SSH 接入、设备端路径、盒盖/待机机制、通用远程工具脚本、H700 背光控制 |
 | MIYOO 这台机器 | `Dev/notes/device-miyoo.md` | 设备信息、运行环境、与 H700 差异、盒盖/背光/keymon、adb 工具 |
@@ -22,6 +23,10 @@
 | 部署 | `Dev/tools/deploy_video.ps1` | `Dev/tools/deploy_video_miyoo.ps1` |
 | 自检 | `Dev/tools/check_video.sh` | `Dev/tools/check_video_miyoo.sh` |
 | 出包 | `Dev/tools/make_release_video.ps1` | `Dev/tools/make_release_video_miyoo.ps1` |
+
+Switch(libnx,1280x720):代码 `switch/`;构建 `Dev/tools/build_switch.sh`;推送 `Dev/tools/switch_push.sh`(nxlink 28280);
+日志/命令 `Dev/tools/switch_log.sh` / `switch_cmd.sh`(TCP 28500);产物 `switch/MuMuVideo.nro`(数据目录 `sdmc:/switch/MuMuVideo/`)。
+详见 `Dev/notes/video-switch.md`。
 
 ## 2.5 线上仓库
 
