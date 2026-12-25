@@ -79,6 +79,16 @@
 
 ## 5. 会话记录(倒序)
 
+### 2026-12-25 发布首版 v0.3.3a(Switch) + 文档/主页/清理
+- 出包:新增 `Dev/tools/readme-switch.txt`、`updata-switch.txt`、`make_release_switch.ps1`(WSL 里 `MAKE_EXTRA=DEBUG_CMD=0 bash build_switch.sh clean` 净编译→压 zip 正斜杠条目→可选恢复 debug)。
+  产物 `Dev/release/MuMuVideo-Switch v0.3.3a.zip`(5 条目 9.95MB: switch/MuMuVideo.nro、switch/MuMuVideo/Readme.txt、Readme.txt、Updata.txt、LICENSE)。
+- 上传:更新 `gh_release.ps1`(tag v0.3.3a、title `MuMuVideo v0.3.3a (Android + Switch)`、body `Dev\_scratch\release_body_033a.md`、assetGlob 只留 Switch 包),复用已有 release id 491035619,新增附件 `MuMuVideo-Switch.v0.3.3a.zip`(9.95MB),title/body 同步。
+- 文档:README(中英)加 Switch 前言醒目提示「文件名必须拼音/英文」、下载表/安装/新功能/按键表/对比表/目录/运行/许可/截图;新增 `docs/screenshots/switch-{library,player,fullscreen,settings,hbmenu}.jpg`。
+- MuMuPlayer-Open 仓库:新增 `docs/screenshots/switch-{player,settings}.jpg`,README(中英)加 Switch 截图段与醒目文件名提示,`Dev/tools/readme-switch.txt` 顶部加同样提示(commit 01c76f4,本地补了 repo 级 user.name/email)。
+- Git 主页:通过 contents API 更新 `sd5212146/sd5212146` README(commit 08cc467):MuMuVideo 改「四端」、项目表更新徽章/描述、实机预览追加 Switch 三件套 hbmenu + MuMuPlayer Switch 2 图 + MuMuVideo Switch 4 图(含文件名提示);MuMu_Video 仓库 About 描述与 topics 更新(加 nintendo-switch/libnx/homebrew/ffmpeg/nvdec,共 19 个)。
+- MuMuVideo 代码提交:62dcb01 `Switch: 新增 Nintendo Switch 版(libnx 纯 C) v0.3.3a; 文档/截图/出包脚本`。
+- 清理:删 Dev/_scratch(内仅留 gh/发布临时脚本)、Dev/SwitchTest、Dev/TMP、Dev/tools/logo.png;switch 构建中间产物清掉(release zip 留在 Dev/release 不进库)。
+
 ### 2026-12-25 第四轮:全屏触屏手势 + 爱心图标重绘
 - 用户指定版本号改为 **0.3.3a**(settings.h MUMU_VERSION + Makefile APP_VERSION 同步;启动页/关于页/日志均显示 0.3.3a)。
 - 用户要求:①全屏双击屏幕暂停、单击显示控件、再点击立即隐藏;②全屏控件里的爱心难看+锯齿。

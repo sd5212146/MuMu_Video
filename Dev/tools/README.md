@@ -18,12 +18,14 @@ MuMuVideo 是运行在掌机上的**离线视频播放器**。Linux 两台是纯
 | ANBERNIC RG34XX-SP(H700) | `h700/` | H616 / 720×480(3:2) | 仅软解 | `0.3.3c` | SSH `root@192.168.0.119` |
 | MIYOO Flip 355 | `miyoo/` | RK3566 / 640×480(4:3) | rkmpp 硬解 + 软解 | `0.3.3c` | ADB(序列号 `7ba545be793bd641`) |
 | 安卓掌机 | `android/` | arm64 / 各分辨率 | libVLC(MediaCodec 硬解 / ffmpeg 软解) | `0.3.3a` | ADB + Gradle |
+| Nintendo Switch | `switch/` | Switch 主机 / 1280×720 | FFmpeg + NVDEC 硬解 / CPU 软解 | `0.3.3a` | nxlink + 日志/调试 TCP 28500 |
 
 MIYOO 版由 H700 版移植而来(H700 是母体);三端通常统一同一版本号
 (0.3.1 起不再带 `M` / `A` 后缀;0.3.2 起同样统一)。例外:MIYOO 和安卓的
 `0.3.2a` 都是小修后单独加的 a 后缀(H700 仍 `0.3.2`);`0.3.3a` 是三端换新版
 LOGO 后一起带 a 后缀(因为 0.3.4 含数字 4 不能用);`0.3.3c` 是 H700 / MIYOO
-的音量刻度与 MIYOO 0 档电流声修复(安卓仍 `0.3.3a`)。安卓线细节(构建链、libVLC 的坑、未验证项)看
+的音量刻度与 MIYOO 0 档电流声修复(安卓仍 `0.3.3a`)。Switch 版是 libnx 纯 C 移植(版本 `0.3.3a`,细节看
+[`Dev/notes/video-switch.md`](../notes/video-switch.md))。安卓线细节(构建链、libVLC 的坑、未验证项)看
 [`Dev/notes/device-android.md`](../notes/device-android.md)。
 
 ## 2. 仓库结构
@@ -38,6 +40,8 @@ MuMuVideo-Open/
 │   ├── core/        Cfg / Storage(卷与权限) / Store(JSON 落盘) / VideoLibrary / Vlc(libVLC 封装) / Theme / I18n / Log
 │   └── ui/          Skin(绘制原语) / Icons(矢量图标) / Metrics(虚拟像素) / Widgets(外壳)
 │                    LibraryPage / PlayerPage / SettingsPage / GuidePage / Host(SurfaceView+触摸) / Pad(手柄)
+├── switch/          Switch 版(C + libnx,产物 MuMuVideo.nro):source/ + Makefile + icon.jpg + data/logo.bin
+├── docs/screenshots/ README 实机截图(switch-*.jpg)
 ├── Dev/             开发支撑目录(不随程序发布)
 │   ├── tools/       开发工具脚本 + 本 README + NOTES 索引 + UPDATE 变更日志
 │   ├── notes/       跨会话记忆体正文(video-*/device-*.md)
@@ -104,8 +108,9 @@ MuMuVideo-Open/
 | H700 | `Dev\tools\make_release_video.ps1` | `Dev/release/MuMuVideo-H700 v<版本>.zip`(含 `Readme.txt` / `Updata.txt` / `Roms/...`) |
 | MIYOO | `Dev\tools\make_release_video_miyoo.ps1` | `Dev/release/MuMuVideo-MIYOO v<版本>.zip`(含 `Readme.txt` / `Updata.txt` / `App/...`) |
 | 安卓 | `Dev\tools\build_android.ps1 -Type release` → `Dev\tools\make_release_android.ps1` | `Dev/release/MuMuVideo-Android v<版本>.zip`(含 `MuMuVideo-Android v<版本>.apk` / `Readme.txt` / `Updata.txt`) |
+| Switch | `Dev\tools\make_release_switch.ps1`(WSL 净编译 DEBUG_CMD=0) | `Dev/release/MuMuVideo-Switch v<版本>.zip`(含 `switch/MuMuVideo.nro` / `switch/MuMuVideo/Readme.txt` / `Readme.txt` / `Updata.txt` / `LICENSE`) |
 
-发布包根目录固定带两份给用户的文本(源文件在 `Dev/tools/`,打包时首行版本号自动同步):`Readme.txt`(小白使用说明)、`Updata.txt`(更新日志);安卓包内的 APK 就叫 `MuMuVideo-Android v<版本>.apk`(0.3.3a 起,不再统一叫 `MuMuVideo.apk`)。`Dev/release/` 最终只留这三个 zip。
+发布包根目录固定带两份给用户的文本(源文件在 `Dev/tools/`,打包时首行版本号自动同步):`Readme.txt`(小白使用说明)、`Updata.txt`(更新日志);安卓包内的 APK 就叫 `MuMuVideo-Android v<版本>.apk`(0.3.3a 起,不再统一叫 `MuMuVideo.apk`)。`Dev/release/` 最终只留这四个 zip(Switch 包内文本来自 `readme-switch.txt` / `updata-switch.txt`)。
 
 出包后跑校验脚本确认包体(`verify_video_zip.py` / `verify_video_miyoo_zip.py`,检查 CRC / 无反斜杠条目 / 无 pyc / LF 换行 / VERSION 对版 / 包内源码与本地逐文件 SHA1 一致 / 包体大小)。
 
